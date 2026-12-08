@@ -15,6 +15,13 @@ from .adapters import ADAPTERS, get_adapter
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
+from .models import (
+    SOURCE_LIST_FIELDS,
+    blocked_scenarios,
+    blocked_tactic_ids,
+    requires_indeterminate_recommendation,
+    source_records,
+)
 from .toulmin import build_design_prompt, build_toulmin_input, write_managed_json
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
@@ -267,21 +274,44 @@ def load_json(path: Path) -> Any:
 def _context_source_errors(context: dict) -> list[str]:
     schema_path = Path(__file__).resolve().parent / "resources" / "schemas" / "context.schema.json"
     schema = load_json(schema_path)
-    source_fields = (
-        "business_problems",
-        "business_goals",
-        "business_requirements",
-        "architectural_context",
-        "constraints",
-    )
+    properties = schema["properties"]
     source_schema = {
+        "type": "object",
         "$defs": schema["$defs"],
-        "properties": {field: schema["properties"][field] for field in source_fields},
+        "properties": {
+            **{name: properties[name] for name in (*SOURCE_LIST_FIELDS, "architectural_context")},
+            "quality_scenarios": {
+                "type": "array",
+                "items": {"properties": {
+                    "source_refs": properties["quality_scenarios"]["items"]["properties"]["source_refs"],
+                }},
+            },
+        },
     }
-    return [
+    errors = [
         f"context.json{error.json_path[1:]}: {error.message}"
         for error in Draft202012Validator(source_schema).iter_errors(context)
     ]
+    if errors:
+        return errors
+
+    records = list(source_records(context))
+    source_ids = {record["id"] for _, record in records if isinstance(record.get("id"), str) and record["id"]}
+    for path, record in records:
+        if record.get("evidence_status") != "inferencia/hipótesis":
+            continue
+        if record.get("critical") is True:
+            errors.append(f"context.json.{path}.evidence_status: critical source records cannot be assumed")
+            continue
+        missing = [name for name in ("assumption", "risk", "impact") if not record.get(name, "").strip()]
+        if missing:
+            errors.append(f"context.json.{path}: inferred source records require {', '.join(missing)}")
+    for index, scenario in enumerate(context.get("quality_scenarios", [])):
+        if isinstance(scenario, dict):
+            for ref in scenario.get("source_refs", []):
+                if ref not in source_ids:
+                    errors.append(f"context.json.quality_scenarios[{index}].source_refs: unknown source ID {ref!r}")
+    return errors
 
 
 def validate() -> int:
@@ -390,10 +420,28 @@ PROMPTS = {
         "Registra las dudas pendientes y su impacto."
     ),
     "prioritize": "Actualiza la prioridad en context.json solo cuando el cliente la haya confirmado. Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente; si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. No copies descripciones, restricciones ni prioridades. No asignes prioridad A/M/B si no está confirmada.",
-    "design": "Desde todos los escenarios propone tácticas, argumentos Toulmin, interacciones y 2-3 alternativas ensambladas. Distingue hipótesis de evidencia.",
-    "evaluate": "Evalúa cada alternativa completa con C1–C6 de .kataliarc/metamodel/walton-rubric.json y el contrato .kataliarc/schemas/evaluation.schema.json. Registra un assessment por alternativa y escenario del árbol de utilidad, confirmado, obligatorio o afectado. Evalúa cada combinación por sus interacciones. Registra justificaciones, fuentes, supuestos, hallazgos ATAM y preguntas críticas de Walton. Escribe .kataliarc/evaluation.json y la explicación en evaluation.md. KatalIArc calcula alternative_results.",
-    "review": "Revisa críticamente las valoraciones C1–C6 y las analogías, evidencia y excepciones que las sustentan. Registra las objeciones y sus estados en critical_question_assessments, conserva el historial y corrige solo los criterios afectados y sus dependencias. Completa review.json con la revisión y propuestas de ADR. KatalIArc recalcula las acciones. La aprobación corresponde al decisor autorizado.",
-    "decide": "Integra la evaluación y revisión, citando los alternative_results ya calculados en .kataliarc/evaluation.json. Describe diferencias, trade-offs, riesgos y pendientes. Si varias candidatas están en MANTENER, documenta las diferencias para la decisión humana. Escribe la recomendación en decision.json y decision.md. Trata evaluation.json como solo lectura y conserva los ADR en PROPOSED.",
+    "design": (
+        "Lista los escenarios con scenario_readiness blocked y sus IDs de origen en blocked_by. "
+        "Exclúyelos del diseño de tácticas y alternativas. Para los demás escenarios, propone tácticas, argumentos Toulmin, "
+        "interacciones y 2-3 alternativas ensambladas. Distingue hipótesis de evidencia y mantén provisional el diseño basado en supuestos."
+    ),
+    "evaluate": (
+        "Evalúa cada alternativa completa con C1–C6 de .kataliarc/metamodel/walton-rubric.json y el contrato "
+        ".kataliarc/schemas/evaluation.schema.json. Excluye los escenarios blocked de la evaluación y enuméralos en evaluation.md "
+        "con sus IDs blocked_by y la información crítica pendiente. Registra un assessment por alternativa y escenario elegible "
+        "del árbol de utilidad, confirmado, obligatorio o afectado. Evalúa cada combinación por sus interacciones. Registra justificaciones, "
+        "fuentes, supuestos, hallazgos ATAM y preguntas críticas de Walton. Escribe .kataliarc/evaluation.json y la explicación en evaluation.md. "
+        "KatalIArc calcula alternative_results."
+    ),
+    "review": "Revisa críticamente las valoraciones C1–C6 y las analogías, evidencia y excepciones que las sustentan. Registra las objeciones y sus estados en critical_question_assessments, conserva el historial y corrige solo los criterios afectados y sus dependencias. Completa review.json con la revisión y propuestas de ADR. En cada ADR lista los escenarios bloqueados con el dato crítico pendiente y limita la propuesta a decisiones independientes de ellos. KatalIArc recalcula las acciones. La aprobación corresponde al decisor autorizado.",
+    "decide": (
+        "Integra la evaluación y revisión, citando los alternative_results ya calculados en .kataliarc/evaluation.json. "
+        "Limita la recomendación a decisiones independientes de los escenarios blocked y lista cada uno con blocked_by y la información crítica "
+        "pendiente en la recomendación y el ADR. Si un escenario bloqueado es obligatorio o tiene prioridad A, fija status en indeterminado "
+        "y deja selected_alternative_id vacío. Describe diferencias, trade-offs, riesgos y pendientes. Si varias candidatas están en MANTENER, "
+        "documenta las diferencias para la decisión humana. Escribe la recomendación en decision.json y decision.md. Trata evaluation.json como "
+        "solo lectura y conserva los ADR en PROPOSED."
+    ),
 }
 PROMPTS_EN = {
     "elicit": (
@@ -403,10 +451,26 @@ PROMPTS_EN = {
         "Record open questions and their impact."
     ),
     "prioritize": "Update scenario priorities in context.json only when the client has confirmed them. Build utility-tree.json as quality-attribute branches containing scenario_ids only; if the legacy format with copied scenarios exists, convert it while preserving IDs and ordering. Do not copy descriptions, constraints, or priorities. Do not assign A/M/B unless confirmed.",
-    "design": "From all scenarios, propose tactics, Toulmin arguments, interactions, and 2-3 assembled alternatives. Distinguish hypotheses from evidence.",
-    "evaluate": "Evaluate each complete alternative with C1–C6 from .kataliarc/metamodel/walton-rubric.json and .kataliarc/schemas/evaluation.schema.json. Assess each alternative against each utility-tree, confirmed, mandatory, or affected scenario. Evaluate each combination through its interactions. Record reasoning, evidence, assumptions, ATAM findings and Walton critical questions. Write .kataliarc/evaluation.json and the narrative in evaluation.md. KatalIArc calculates alternative_results.",
-    "review": "Critically review the C1–C6 judgments and their analogies, evidence, assumptions, and exceptions. Record objections and their status in critical_question_assessments, preserve the history, and revise affected criteria and dependencies. Write the review and ADR proposals to review.json. KatalIArc recalculates the actions. The authorized decision maker owns approval.",
-    "decide": "Use the recorded alternative_results in .kataliarc/evaluation.json to explain the recommendation, trade-offs, risks, and open questions. Where several alternatives remain in MANTENER, describe their differences for the human decision. Write the recommendation to decision.json and decision.md. Treat evaluation.json as read-only and keep ADRs at PROPOSED.",
+    "design": (
+        "List every scenario with scenario_readiness blocked and its blocked_by source IDs. Exclude blocked scenarios from tactic and "
+        "alternative design. For the remaining scenarios, propose tactics, Toulmin arguments, interactions, and 2-3 assembled alternatives. "
+        "Distinguish hypotheses from evidence and keep design based on assumptions provisional."
+    ),
+    "evaluate": (
+        "Evaluate each complete alternative with C1–C6 from .kataliarc/metamodel/walton-rubric.json and .kataliarc/schemas/evaluation.schema.json. "
+        "Exclude blocked scenarios from assessment and list them in evaluation.md with their blocked_by IDs and outstanding critical information. "
+        "Assess each alternative against each eligible utility-tree, confirmed, mandatory, or affected scenario. Evaluate each combination "
+        "through its interactions. Record reasoning, evidence, assumptions, ATAM findings and Walton critical questions. "
+        "Write .kataliarc/evaluation.json and the narrative in evaluation.md. KatalIArc calculates alternative_results."
+    ),
+    "review": "Critically review the C1–C6 judgments and their analogies, evidence, assumptions, and exceptions. Record objections and their status in critical_question_assessments, preserve the history, and revise affected criteria and dependencies. Write the review and ADR proposals to review.json. List blocked scenarios with their outstanding critical information in each ADR and limit proposals to decisions independent of them. KatalIArc recalculates the actions. The authorized decision maker owns approval.",
+    "decide": (
+        "Use the recorded alternative_results in .kataliarc/evaluation.json to explain the recommendation, trade-offs, risks, and open questions. "
+        "Recommend only decisions independent of blocked scenarios and list each blocked scenario with its blocked_by IDs and outstanding "
+        "critical information in the recommendation and ADR. If a blocked scenario is mandatory or has priority A, set status to indeterminado "
+        "and leave selected_alternative_id empty. Where several alternatives remain in MANTENER, describe their differences for the human decision. "
+        "Write the recommendation to decision.json and decision.md. Treat evaluation.json as read-only and keep ADRs at PROPOSED."
+    ),
 }
 ROLE_ACTIONS = {
     "pohl": ("elicit", "prioritize"),
@@ -420,32 +484,77 @@ def _evaluation_inputs() -> tuple[dict, dict, dict]:
 
 
 def _save_evaluation(evaluation: dict) -> None:
-    path = DATA / "evaluation.json"
+    _save_json(DATA / "evaluation.json", evaluation)
+
+
+def _save_json(path: Path, content: dict) -> None:
     temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
 
 
-def _publish_evaluation(evaluation: dict) -> dict:
-    evaluation = finalize_evaluation(evaluation, *_evaluation_inputs())
-    if not evaluation["alternative_results"]:
-        raise ValueError("Record at least one architectural alternative before evaluating.")
-    prepare_refinements(evaluation)
-    _save_evaluation(evaluation)
-    markdown = DATA / "evaluation.md"
-    content = markdown.read_text(encoding="utf-8") if markdown.is_file() else "# Walton\n"
-    start, end = "<!-- walton-results -->", "<!-- /walton-results -->"
-    lines = [start, "## Resultado de la rúbrica / Rubric outcome", ""]
-    for result in evaluation["alternative_results"]:
-        criteria = ", ".join(f"{key} {value}" for key, value in result["criteria"].items())
-        lines.append(f"- **{result['alternative_id']}** — **{result['action']}** ({result['rule']}). {criteria}.")
-    section = "\n".join([*lines, "", end])
+def _blocked_scenario_lines(blocked: dict[str, dict]) -> list[str]:
+    if not blocked:
+        return []
+    return [
+        "", "## Escenarios bloqueados / Blocked scenarios", "", "```json",
+        json.dumps(list(blocked.values()), ensure_ascii=False, indent=2), "```",
+    ]
+
+
+def _write_managed_section(path: Path, name: str, lines: list[str], default_content: str = "") -> None:
+    content = path.read_text(encoding="utf-8") if path.is_file() else default_content
+    start, end = f"<!-- {name} -->", f"<!-- /{name} -->"
+    section = "\n".join([start, *lines, "", end]) if lines else ""
     if start in content and end in content.split(start, 1)[1]:
         prefix, rest = content.split(start, 1)
         content = prefix + section + rest.split(end, 1)[1]
-    else:
+    elif section:
         content = content.rstrip() + "\n\n" + section + "\n"
-    markdown.write_text(content, encoding="utf-8")
+    else:
+        return
+    path.write_text(content, encoding="utf-8")
+
+
+def _save_recommendation_blockers(decision: dict, blocked: dict[str, dict], language: str) -> None:
+    if not isinstance(decision, dict):
+        raise ValueError("decision.json must contain an object.")
+    markdown = DATA / "decision.md"
+    if requires_indeterminate_recommendation(blocked):
+        if language == "en":
+            reason = "The recommendation is indeterminate until critical information for the mandatory or priority A scenarios is confirmed."
+            title = "Decision"
+        else:
+            reason = "La recomendación es indeterminada hasta confirmar la información crítica de los escenarios obligatorios o de prioridad A."
+            title = "Decisión"
+        decision.update(status="indeterminado", selected_alternative_id=None, rationale=reason)
+        markdown.write_text(f"# {title}\n\n{reason}\n", encoding="utf-8")
+    if blocked:
+        decision["blocked_scenarios"] = list(blocked.values())
+        _save_json(DATA / "decision.json", decision)
+    elif "blocked_scenarios" in decision:
+        decision.pop("blocked_scenarios", None)
+        _save_json(DATA / "decision.json", decision)
+    _write_managed_section(markdown, "walton-blocked-scenarios", _blocked_scenario_lines(blocked))
+
+
+def _publish_evaluation(evaluation: dict) -> dict:
+    context, tactics, utility = _evaluation_inputs()
+    source_errors = _context_source_errors(context)
+    if source_errors:
+        raise ValueError("\n".join(source_errors))
+    blocked = blocked_scenarios(context)
+    evaluation = finalize_evaluation(evaluation, context, tactics, utility)
+    if not evaluation["alternative_results"] and not blocked:
+        raise ValueError("Record at least one architectural alternative before evaluating.")
+    prepare_refinements(evaluation)
+    _save_evaluation(evaluation)
+    lines = ["## Resultado de la rúbrica / Rubric outcome", ""]
+    for result in evaluation["alternative_results"]:
+        criteria = ", ".join(f"{key} {value}" for key, value in result["criteria"].items())
+        lines.append(f"- **{result['alternative_id']}** — **{result['action']}** ({result['rule']}). {criteria}.")
+    lines.extend(_blocked_scenario_lines(blocked))
+    _write_managed_section(DATA / "evaluation.md", "walton-results", lines, default_content="# Walton\n")
     return evaluation
 
 
@@ -484,6 +593,27 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
             language = "es"
         prompts = PROMPTS_EN if language == "en" else PROMPTS
         prompt = prompts[stage]
+        blocked = {}
+        blocked_prompt = ""
+        if stage in {"design", "evaluate", "review", "decide"}:
+            try:
+                context = load_json(DATA / "context.json")
+                source_errors = _context_source_errors(context)
+                if source_errors:
+                    raise ValueError("\n".join(source_errors))
+                blocked = blocked_scenarios(context)
+                if stage == "decide" and requires_indeterminate_recommendation(blocked):
+                    decision = load_json(DATA / "decision.json")
+                    _save_recommendation_blockers(decision, blocked, language)
+                    print(decision["rationale"])
+                    return 0
+            except (OSError, ValueError) as exc:
+                print(f"Could not use the recorded scenario sources: {exc}", file=sys.stderr)
+                return 2 if stage == "design" else 1
+            if blocked and stage != "design":
+                heading = "Blocked scenarios in context.json" if language == "en" else "Escenarios bloqueados en context.json"
+                blocked_prompt = f"\n\n{heading}\n{json.dumps(list(blocked.values()), ensure_ascii=False, indent=2)}"
+                prompt += blocked_prompt
         if stage == "design":
             config = {}
             try:
@@ -500,7 +630,14 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
             analysis_path = DATA / "repository-analysis.json"
             input_path = DATA / "toulmin-input.json"
             try:
-                write_managed_json(analysis_path, input_data["repository"])
+                previous_repository = None
+                if input_path.is_file():
+                    previous_input = load_json(input_path)
+                    if not isinstance(previous_input, dict) or previous_input.get("managed_by") != input_data["managed_by"]:
+                        raise ValueError(f"Refusing to replace user-managed artifact: {input_path}")
+                    # Older versions left the standalone snapshot unmarked.
+                    previous_repository = previous_input.get("repository")
+                write_managed_json(analysis_path, input_data["repository"], previous_content=previous_repository)
                 write_managed_json(input_path, input_data)
             except (OSError, ValueError) as exc:
                 print(f"Could not prepare the Toulmin input: {exc}", file=sys.stderr)
@@ -510,6 +647,11 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
             print(f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings; RAG: {retrieval['status']}.")
             for warning in retrieval["warnings"]:
                 print(f"RAG warning: {warning}", file=sys.stderr)
+            for item in blocked.values():
+                print(f"{item['scenario_id']} blocked by {', '.join(item['blocked_by'])}.")
+            scenarios = input_data["quality_scenarios"]
+            if scenarios and all(scenario["scenario_readiness"] == "blocked" for scenario in scenarios):
+                return 0
         provider = AgentProvider()
 
         def run_phase(phase: str, phase_prompt: str) -> AgentResult:
@@ -529,11 +671,11 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
                 if validate_rubric(load_json(DATA / "metamodel/walton-rubric.json")):
                     raise ValueError("Run kataliarc update to install the unified Walton rubric.")
                 prior_evaluation = load_json(DATA / "evaluation.json")
-                if stage == "evaluate" and not load_json(DATA / "tactics.json").get("alternatives"):
+                if stage == "evaluate" and not blocked and not load_json(DATA / "tactics.json").get("alternatives"):
                     raise ValueError("Record at least one architectural alternative before evaluating.")
                 if stage in {"review", "decide"}:
                     errors = validate_evaluation(prior_evaluation, *_evaluation_inputs())
-                    if errors or not prior_evaluation.get("alternative_results"):
+                    if errors or (not blocked and not prior_evaluation.get("alternative_results")):
                         raise ValueError("\n".join(errors) or "Run kataliarc walton evaluate before review or decide.")
                 if stage == "decide":
                     decision_before = {name: (DATA / name).read_bytes() for name in ("decision.json", "decision.md")}
@@ -559,14 +701,21 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
                 return 1
             if result.returncode == 0:
                 try:
-                    selected = load_json(DATA / "decision.json").get("selected_alternative_id")
+                    decision = load_json(DATA / "decision.json")
+                    selected = decision.get("selected_alternative_id")
                     previous_selection = json.loads(decision_before["decision.json"]).get("selected_alternative_id")
-                    retained = {row["alternative_id"] for row in prior_evaluation["alternative_results"] if row["action"] == "MANTENER"}
+                    blocked = blocked_scenarios(load_json(DATA / "context.json"))
+                    blocked_tactics = blocked_tactic_ids(load_json(DATA / "tactics.json"), blocked)
+                    retained = {
+                        row["alternative_id"] for row in prior_evaluation.get("alternative_results", [])
+                        if row["action"] == "MANTENER" and not blocked_tactics.intersection(row["tactic_ids"])
+                    }
                     if selected is not None and (
                         not isinstance(selected, str) or selected not in retained
                         or (len(retained) > 1 and selected != previous_selection)
                     ):
                         raise ValueError("Describe eligible alternatives and leave an unconfirmed selection to the authorized decision maker.")
+                    _save_recommendation_blockers(decision, blocked, language)
                 except (OSError, ValueError) as exc:
                     for name, content in decision_before.items():
                         (DATA / name).write_bytes(content)
@@ -609,6 +758,7 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
                     f"{json.dumps(requests, ensure_ascii=False, indent=2)}\n"
                     "Revise candidate tactics, combinations or Toulmin arguments in tactics.json and alternatives.md. "
                     "Do not edit evaluation.json, claim validation, inspect external repositories, or accept an ADR."
+                    f"{blocked_prompt}"
                 )
                 refined = run_phase("design", refinement_prompt)
                 if refined.returncode != 0:
@@ -628,7 +778,7 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
                 evaluation.setdefault("assessment_history", []).append({"iteration": iteration - 1, "assessments": previous_assessments, "alternative_results": evaluation["alternative_results"]})
                 (DATA / "evaluation.json").write_text(json.dumps(evaluation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 targets = sorted({target for request in requests for target in request["target_alternative_ids"]})
-                reevaluate = run_phase("evaluate", prompts["evaluate"] + "\nReassess the changed alternatives and dependent judgments: " + json.dumps(targets) + ". Preserve unaffected assessments.")
+                reevaluate = run_phase("evaluate", prompts["evaluate"] + blocked_prompt + "\nReassess the changed alternatives and dependent judgments: " + json.dumps(targets) + ". Preserve unaffected assessments.")
                 if reevaluate.returncode != 0:
                     for request in requests:
                         request["status"] = "UNRESOLVED"

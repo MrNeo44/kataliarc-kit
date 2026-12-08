@@ -89,7 +89,12 @@ def test_validate_accepts_source_evidence_and_legacy_entries(tmp_path, monkeypat
     context["business_problems"] = [{"evidence_status": "desconocida"}]
     context["business_goals"] = [
         "Hypothetical legacy goal",
-        {"evidence_status": "inferencia/hipótesis"},
+        {
+            "evidence_status": "inferencia/hipótesis",
+            "assumption": "Hypothetical adoption target",
+            "risk": "The target may change",
+            "impact": "Capacity estimates remain provisional",
+        },
     ]
     context["business_requirements"] = [
         "Hypothetical legacy requirement",
@@ -110,6 +115,58 @@ def test_validate_rejects_unknown_business_requirement_evidence_status(tmp_path,
     context_path.write_text(json.dumps(context), encoding="utf-8")
     assert cli.validate() == 1
     assert "context.json.business_requirements[0].evidence_status" in capsys.readouterr().err
+
+
+def test_validate_rejects_an_assumed_critical_source(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    path = Path(".kataliarc/context.json")
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["business_requirements"] = [{
+        "id": "BR-01",
+        "description": "Hypothetical regulatory requirement",
+        "critical": True,
+        "evidence_status": "inferencia/hipótesis",
+    }]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 1
+    assert "business_requirements[0].evidence_status: critical source records cannot be assumed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing_field", ["risk", "impact"])
+def test_validate_rejects_incomplete_noncritical_assumption(tmp_path, monkeypatch, capsys, missing_field):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    path = Path(".kataliarc/context.json")
+    context = json.loads(path.read_text(encoding="utf-8"))
+    source = {
+        "id": "BG-01", "critical": False, "evidence_status": "inferencia/hipótesis",
+        "assumption": "Hypothetical adoption target",
+        "risk": "The target may change",
+        "impact": "Capacity estimates remain provisional",
+    }
+    del source[missing_field]
+    context["business_goals"] = [source]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 1
+    assert f"business_goals[0]: inferred source records require {missing_field}" in capsys.readouterr().err
+
+
+def test_validate_rejects_unknown_scenario_source_id(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    path = Path(".kataliarc/context.json")
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["architectural_context"] = {"id": "CTX-01"}
+    context["quality_scenarios"] = [{
+        "id": "QS-01", "description": "Hypothetical quality scenario", "quality_attribute": "availability",
+        "priority": "pendiente", "mandatory": False, "source_refs": ["CTX-01", "missing-id"],
+    }]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 1
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        "- context.json.quality_scenarios[0].source_refs: unknown source ID 'missing-id'"
+    )
 
 
 def test_validate_checks_references_and_priorities(tmp_path, monkeypatch):

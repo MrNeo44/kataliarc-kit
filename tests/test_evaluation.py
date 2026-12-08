@@ -243,6 +243,81 @@ def test_evaluate_runs_bounded_toulmin_refinement_and_reevaluation(tmp_path, mon
     assert final["assessment_history"][0]["alternative_results"][0]["action"] == "MODIFICAR"
 
 
+def test_walton_excludes_blocked_scenarios_and_records_indeterminate_decision(tmp_path, monkeypatch, example):
+    example["context"]["business_requirements"].append({
+        "id": "BR-01", "description": "Hypothetical compliance requirement",
+        "critical": True, "evidence_status": "desconocida",
+    })
+    scenario = example["context"]["quality_scenarios"][1]
+    scenario.update(source_refs=["BR-01"], mandatory=True)
+    evaluation = example["evaluation"]
+    evaluation["assessments"] = [
+        row for row in evaluation["assessments"] if row["scenario_id"] != scenario["id"]
+    ]
+    root = _initialize(tmp_path, monkeypatch, example)
+    assert cli._finalize_walton_evaluation() == 0
+    saved = json.loads((root / "evaluation.json").read_text(encoding="utf-8"))
+    assert saved["alternative_results"][0]["scenario_ids"] == ["QS-01"]
+    assert "BR-01" in (root / "evaluation.md").read_text(encoding="utf-8")
+
+    _write(root / "decision.json", {"status": "definitivo", "selected_alternative_id": "ALT-003"})
+    assert cli.run_stage("decide", True) == 0
+    decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
+    assert decision["status"] == "indeterminado"
+    assert decision["selected_alternative_id"] is None
+    assert decision["blocked_scenarios"][0]["blocked_by"] == ["BR-01"]
+
+    def review(agent_provider, agent, prompt, cwd):
+        assert "blocked_by" in prompt and "BR-01" in prompt
+        _write(root / "review.json", example["review"])
+        return cli.AgentResult(0)
+
+    monkeypatch.setattr(cli.AgentProvider, "run", review)
+    assert cli.run_stage("review", True) == 0
+    adr = json.loads((root / "decisions/ADR-001.json").read_text(encoding="utf-8"))
+    sections = adr["current_version"]["sections"]
+    assert sections["recommendation_status"] == "indeterminado"
+    assert sections["blocked_scenarios"] == decision["blocked_scenarios"]
+    assert cli.decide_action(accept="ADR-001") == 2
+
+
+def test_walton_leaves_optional_blocker_out_of_independent_selection(tmp_path, monkeypatch, example):
+    example["context"]["business_requirements"].append({
+        "id": "BR-01", "description": "Hypothetical compliance requirement",
+        "critical": True, "evidence_status": "desconocida",
+    })
+    scenario = example["context"]["quality_scenarios"][1]
+    scenario.update(source_refs=["BR-01"], mandatory=False, priority="B")
+    evaluation = example["evaluation"]
+    evaluation["assessments"] = [
+        row for row in evaluation["assessments"] if row["scenario_id"] != scenario["id"]
+    ]
+    evaluation["assessments"][0]["criteria"]["C4"].update(
+        value="CUMPLE", justification="Hypothetical rollout verification supports sufficiency.",
+    )
+    evaluation["iteration_requests"] = []
+    arguments = example["tactics"]["scenario_arguments"]
+    arguments.append({**arguments[0], "scenario_id": scenario["id"]})
+    root = _initialize(tmp_path, monkeypatch, example)
+    assert cli._finalize_walton_evaluation() == 0
+
+    def recommend(agent_provider, agent, prompt, cwd):
+        _write(root / "decision.json", {"status": "provisional", "selected_alternative_id": "ALT-003"})
+        return cli.AgentResult(0)
+
+    monkeypatch.setattr(cli.AgentProvider, "run", recommend)
+    assert cli.run_stage("decide", True) == 1
+    assert json.loads((root / "decision.json").read_text(encoding="utf-8"))["selected_alternative_id"] is None
+
+    arguments.pop()
+    _write(root / "tactics.json", example["tactics"])
+    assert cli.run_stage("decide", True) == 0
+    decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
+    assert decision["selected_alternative_id"] == "ALT-003"
+    assert decision["status"] == "provisional"
+    assert decision["blocked_scenarios"][0]["scenario_id"] == scenario["id"]
+
+
 def test_decide_restores_computed_outcomes_if_provider_edits_evaluation(tmp_path, monkeypatch, example):
     root = _initialize(tmp_path, monkeypatch, example)
 

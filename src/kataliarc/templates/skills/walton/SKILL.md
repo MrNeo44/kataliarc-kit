@@ -13,7 +13,9 @@ Read `.kataliarc/context.json`, `.kataliarc/utility-tree.json`, `.kataliarc/tact
 
 ## Evaluate
 
-Assess each complete alternative independently. Its ID identifies the combination when it assembles multiple tactics. Use the full set of tactic IDs and explain complementarity, dependencies, and interference. Include scenarios in the utility tree, confirmed or mandatory scenarios, and additional scenarios affected by the alternative. If the tree and confirmed scope are empty, assess all recorded scenarios. Preserve each alternative/scenario pair as one `assessments` record.
+Assess each complete alternative independently. Its ID identifies the combination when it assembles multiple tactics. Use the full set of tactic IDs and explain complementarity, dependencies, and interference. Include eligible scenarios in the utility tree, confirmed or mandatory scenarios, and additional scenarios affected by the alternative. If the tree and confirmed scope are empty, assess all eligible recorded scenarios. Preserve each assessed alternative/scenario pair as one `assessments` record.
+
+A scenario is `blocked` if one of its `source_refs` points to a record with `critical: true` whose `evidence_status` is still unconfirmed. Exclude blocked scenarios from assessment, including when they are mandatory or in the utility tree. List them in `evaluation.md` with their `blocked_by` source IDs and the critical information still needed.
 
 | Criterion | What the judgment must address |
 | --- | --- |
@@ -46,3 +48,5 @@ The engine applies R1–R4 in order. `DESCARTAR` preserves the confirmed blocker
 ## Recommend and propose ADRs
 
 Use the calculated results and the review to describe options, trade-offs, and open questions. When several alternatives remain in `MANTENER`, present their differences for the authorized decision maker. Preserve each action and rule with links to scenarios, tactics, evidence and objections. Use `review.json` to propose ADRs for independent decisions and `decision.json` and `decision.md` to explain the recommendation. Proposed ADRs stay at `PROPOSED`; acceptance and indexing belong to the human approval workflow.
+
+Recommend only decisions that can proceed independently of blocked scenarios. List each blocked scenario, the `blocked_by` source IDs, and the outstanding critical information in the recommendation and ADR. If a blocked scenario is mandatory or has priority `A`, set the recommendation status to `indeterminado` and leave `selected_alternative_id` empty. Resume work on that scenario after Pohl records the confirmation.

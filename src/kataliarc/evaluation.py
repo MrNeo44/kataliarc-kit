@@ -7,6 +7,8 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+from .models import blocked_scenarios
+
 
 RUBRIC_VERSION = "kataliarc-walton-unified-v2"
 CRITERIA = ("C1", "C2", "C3", "C4", "C5", "C6")
@@ -55,13 +57,13 @@ def validate_rubric(rubric: dict) -> list[str]:
     return errors
 
 
-def _scenario_scope(scenarios: dict, utility: dict) -> set[str]:
+def _scenario_scope(scenarios: dict, utility: dict, blocked: set[str]) -> set[str]:
     tree_ids = {
         sid for branch in utility.get("quality_attributes", []) if isinstance(branch, dict)
         for sid in branch.get("scenario_ids", []) if isinstance(sid, str)
     }
     prioritized = {sid for sid, item in scenarios.items() if item.get("priority") in ("A", "M", "B") or item.get("mandatory") is True}
-    return (tree_ids | prioritized) or set(scenarios)
+    return ((tree_ids | prioritized) - blocked) or (set(scenarios) - blocked)
 
 
 def _by_id(rows: list) -> dict:
@@ -94,8 +96,9 @@ def _evaluate(evaluation: dict, context: dict, tactics: dict, utility: dict) -> 
         constraint_id for constraint_id, constraint in _by_id(context.get("constraints", [])).items()
         if constraint.get("mandatory") is True
     }
-    scope = _scenario_scope(scenarios, utility)
-    if alternatives and not scope:
+    blocked = blocked_scenarios(context)
+    scope = _scenario_scope(scenarios, utility, set(blocked))
+    if alternatives and not scope and not blocked:
         errors.append("evaluation.json: at least one quality scenario is required for each alternative")
     if len(alternatives) != len(tactics.get("alternatives", [])):
         errors.append("tactics.json: alternatives require distinct, nonempty IDs")
@@ -112,6 +115,9 @@ def _evaluate(evaluation: dict, context: dict, tactics: dict, utility: dict) -> 
         pairs.add(pair)
         if alternative not in alternatives or scenario not in scenarios:
             errors.append(f"evaluation.json: unknown alternative or scenario in assessment {alternative}/{scenario}")
+            continue
+        if scenario in blocked:
+            errors.append(f"evaluation.json: blocked scenario {scenario} cannot be assessed")
             continue
         for criterion, judgment in row["criteria"].items():
             if judgment["value"] != "NO_CUMPLE":
@@ -148,7 +154,7 @@ def _evaluate(evaluation: dict, context: dict, tactics: dict, utility: dict) -> 
             if alternative not in alternatives:
                 errors.append(f"evaluation.json: {field} references unknown alternative {alternative}")
             affected = [finding[scenario_key]] if scenario_key == "scenario_id" else finding[scenario_key]
-            expected.update((alternative, scenario) for scenario in affected)
+            expected.update((alternative, scenario) for scenario in affected if scenario not in blocked)
     missing = sorted(expected - pairs)
     if missing:
         errors.append("evaluation.json: missing alternative/scenario coverage: " + ", ".join(f"{a}/{s}" for a, s in missing))
@@ -158,11 +164,15 @@ def _evaluate(evaluation: dict, context: dict, tactics: dict, utility: dict) -> 
             errors.append("evaluation.json: iteration request references unknown alternatives")
         if not set(request["target_scenario_ids"]).issubset(scenarios):
             errors.append("evaluation.json: iteration request references unknown scenarios")
+        if request.get("status", "PENDING") == "PENDING" and blocked.keys() & set(request["target_scenario_ids"]):
+            errors.append("evaluation.json: pending iteration request references blocked scenarios")
     if errors:
         return errors, []
 
     results = []
     for alternative, rows in sorted(grouped.items()):
+        if not rows:
+            continue
         criteria = {}
         for criterion in CRITERIA:
             values = {row["criteria"][criterion]["value"] for row in rows}
