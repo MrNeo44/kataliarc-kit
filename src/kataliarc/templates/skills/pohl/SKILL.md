@@ -29,7 +29,7 @@ Apply the requested phase directly in the current session.
 
    On each source record, use `provenance` to cite the source or note what you checked. Set `evidence_status` to `documentada` for information backed by a supplied source, `inferencia/hipótesis` for an inference or assumption, or `desconocida` for missing information.
 
-3. Ask the user a targeted question about any source information that remains undocumented. When delegated, pass the question to the coordinating session. Record the open question and its impact. If the user confirms the information, set its `evidence_status` to `documentada` and cite the confirmation in `provenance`.
+3. Resolve gaps when the supplied sources establish an answer and cite the source of each resolution. Ask the user a targeted question only about information that remains undocumented after reviewing those sources. When delegated, pass the question to the coordinating session. Record the sources checked, the open question, and its impact. If the user confirms the information, set its `evidence_status` to `documentada` and cite the confirmation in `provenance`.
 
    If confirmation is unavailable for a noncritical gap, you may proceed with an explicit assumption. Record the assumption, its risk, and how it could affect the decision. Set the source record's `evidence_status` to `inferencia/hipótesis` and keep dependent work provisional.
 
