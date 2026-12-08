@@ -98,6 +98,12 @@
           "source": {
             "type": "string"
           },
+          "source_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "stimulus": {
             "type": "string"
           },
@@ -164,6 +170,18 @@
             "inferencia/hipótesis",
             "desconocida"
           ]
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "assumption": {
+          "type": "string"
+        },
+        "risk": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
         }
       }
     }

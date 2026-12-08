@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from .evaluation import RUBRIC_VERSION, finalize_evaluation
+from .models import blocked_scenarios, blocked_tactic_ids, requires_indeterminate_recommendation
 
 
 ADR_STATUSES = {"PROPOSED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"}
@@ -94,6 +95,7 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
     decision = _source(root, "decision.json", {})
     proposal = proposal if isinstance(proposal, dict) else {}
     scenarios = context.get("quality_scenarios", []) if isinstance(context, dict) else []
+    blocked = blocked_scenarios(context)
     utility = _source(root, "utility-tree.json", {})
     if evaluation.get("rubric_version") == RUBRIC_VERSION:
         evaluation = finalize_evaluation(evaluation, context, tactics, utility)
@@ -107,10 +109,27 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
     for scenario in scenarios if isinstance(scenarios, list) else []:
         if not isinstance(scenario, dict):
             continue
-        scenario_records.append({**scenario, "utility_tree_attribute": branch_by_id.get(scenario.get("id"))})
+        record = {**scenario, "utility_tree_attribute": branch_by_id.get(scenario.get("id"))}
+        if scenario.get("id") in blocked:
+            record.update(scenario_readiness="blocked", blocked_by=blocked[scenario["id"]]["blocked_by"])
+        scenario_records.append(record)
     recommendation = proposal.get("recommended_decision") or decision.get("rationale") or decision.get("selected_alternative_id") or (evaluation.get("comparison", {}) or {}).get("recommendation")
     alternatives = tactics.get("alternatives", []) if isinstance(tactics, dict) else []
     alternative_results = evaluation.get("alternative_results", [])
+    indeterminate = False
+    if blocked:
+        blocked_tactics = blocked_tactic_ids(tactics, blocked)
+        selected_id = proposal.get("selected_alternative_id") or decision.get("selected_alternative_id")
+        eligible = {
+            item["alternative_id"] for item in alternative_results
+            if item["action"] == "MANTENER" and not blocked_tactics.intersection(item.get("tactic_ids", []))
+        }
+        indeterminate = (
+            requires_indeterminate_recommendation(blocked) or not eligible
+            or (isinstance(selected_id, str) and selected_id not in eligible)
+        )
+    if indeterminate:
+        recommendation = "The recommendation is indeterminate until the critical source information is confirmed."
     discarded_ids = {item["alternative_id"] for item in alternative_results if item["action"] == "DESCARTAR"}
     discarded = [item for item in alternatives if isinstance(item, dict) and item.get("id") in discarded_ids]
     pending_information = [
@@ -145,6 +164,8 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
             "discarded": discarded,
         },
         "recommended_decision": recommendation or "No recommendation was recorded; decision remains provisional.",
+        **({"recommendation_status": "indeterminado"} if indeterminate else {}),
+        **({"blocked_scenarios": list(blocked.values())} if blocked else {}),
         "toulmin_arguments": tactics.get("scenario_arguments", []),
         "qualitative_scenario_assessments": evaluation.get("assessments", []),
         "alternative_results": alternative_results,
@@ -202,6 +223,8 @@ def render_markdown(record: dict) -> str:
         ("selected_tactics", "Selected tactics"),
         ("alternatives_considered", "Alternatives considered and discarded"),
         ("recommended_decision", "Recommended decision"),
+        ("recommendation_status", "Recommendation status"),
+        ("blocked_scenarios", "Blocked scenarios and critical information"),
         ("toulmin_arguments", "Toulmin arguments"),
         ("qualitative_scenario_assessments", "Scenario judgments and evidence"),
         ("alternative_results", "Rubric outcomes by alternative"),
@@ -221,6 +244,8 @@ def render_markdown(record: dict) -> str:
     approval = _render_value(approvals[-1]) if approvals else "No approval recorded for this version."
     lines = [f"# {record['adr_id']}: {version['title']}", "", f"- Status: **{record['status']}**", f"- Version: {version['version']}", f"- Proposed at: {version['created_at']}", f"- Approval: {approval}", ""]
     for key, heading in heading_map:
+        if key in {"recommendation_status", "blocked_scenarios"} and key not in sections:
+            continue
         lines.extend((f"## {heading}", "", _render_value(sections.get(key)), ""))
     lines.extend(("## Approval record", "", _render_value(record.get("approval_history", [])), "", "## Indexing", "", _render_value(record.get("indexing", {})), ""))
     return "\n".join(lines)
@@ -254,7 +279,7 @@ def create_proposals(root: Path, proposals: list[dict] | None = None) -> list[di
         if isinstance(candidates, list) and candidates:
             proposals = candidates
         else:
-            proposals = [{key: review[key] for key in ("title", "architectural_problem", "recommended_decision", "selected_tactics", "risks_and_sensitivities", "tradeoffs", "historical_adr_refs", "assumptions_and_uncertainties", "expected_consequences", "pending_verification") if isinstance(review, dict) and key in review}]
+            proposals = [{key: review[key] for key in ("title", "architectural_problem", "recommended_decision", "selected_alternative_id", "selected_tactics", "risks_and_sensitivities", "tradeoffs", "historical_adr_refs", "assumptions_and_uncertainties", "expected_consequences", "pending_verification") if isinstance(review, dict) and key in review}]
     pending = next((r for r in sorted(existing, key=lambda item: item.get("adr_id", ""), reverse=True) if r.get("status") == "UNDER_REVIEW"), None)
     created = []
     for index, proposal in enumerate(proposals, start=1):
@@ -288,6 +313,9 @@ def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user
     if action == "accept":
         if status not in {"PROPOSED", "UNDER_REVIEW"}:
             raise ValueError(f"Cannot accept an ADR in {status} state.")
+        sections = record["current_version"].get("sections", {})
+        if sections.get("recommendation_status") == "indeterminado" and sections.get("blocked_scenarios"):
+            raise ValueError("Confirm the pending critical information and revise the ADR before acceptance.")
         version = record["current_version"]["version"]
         accepted_at = utc_now()
         record["approval_history"].append({"action": "ACCEPTED", "actor": actor, "version": version, "at": accepted_at, "note": note})

@@ -70,7 +70,11 @@
         "id": "string",
         "description": "string",
         "provenance": "string",
-        "evidence_status": "evidence_status"
+        "evidence_status": "evidence_status",
+        "critical": "boolean",
+        "assumption": "string",
+        "risk": "string",
+        "impact": "string"
       }
     },
     "BusinessGoal": {
@@ -80,7 +84,11 @@
         "description": "string",
         "success_measure": "string or unknown",
         "provenance": "string",
-        "evidence_status": "evidence_status"
+        "evidence_status": "evidence_status",
+        "critical": "boolean",
+        "assumption": "string",
+        "risk": "string",
+        "impact": "string"
       }
     },
     "BusinessRequirement": {
@@ -90,7 +98,11 @@
         "description": "string",
         "priority": "priority or unknown",
         "provenance": "string",
-        "evidence_status": "evidence_status"
+        "evidence_status": "evidence_status",
+        "critical": "boolean",
+        "assumption": "string",
+        "risk": "string",
+        "impact": "string"
       }
     },
     "ArchitecturalProblem": {
@@ -105,11 +117,16 @@
     "ArchitecturalContext": {
       "description": "System boundary, team capabilities, technology environment, and other context relevant to reasoning.",
       "attributes": {
+        "id": "string",
         "system_domain": "string",
         "team_capabilities": "string",
         "technology_environment": "string",
         "provenance": "string",
-        "evidence_status": "evidence_status"
+        "evidence_status": "evidence_status",
+        "critical": "boolean",
+        "assumption": "string",
+        "risk": "string",
+        "impact": "string"
       }
     },
     "ArchitecturalConstraint": {
@@ -119,7 +136,11 @@
         "description": "string",
         "mandatory": "boolean",
         "provenance": "string",
-        "evidence_status": "evidence_status"
+        "evidence_status": "evidence_status",
+        "critical": "boolean",
+        "assumption": "string",
+        "risk": "string",
+        "impact": "string"
       }
     },
     "QualityAttribute": {
@@ -146,6 +167,7 @@
         "provenance": "string",
         "evidence_status": "evidence_status",
         "source": "string",
+        "source_refs": "string[]",
         "artifact": "string",
         "constraints": "string[]",
         "business_relevance": "string"

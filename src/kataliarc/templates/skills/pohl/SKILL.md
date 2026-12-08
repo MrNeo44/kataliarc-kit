@@ -31,16 +31,16 @@ Apply the requested phase directly in the current session.
 
 3. Resolve gaps when the supplied sources establish an answer and cite the source of each resolution. Ask the user a targeted question only about information that remains undocumented after reviewing those sources. When delegated, pass the question to the coordinating session. Record the sources checked, the open question, and its impact. If the user confirms the information, set its `evidence_status` to `documentada` and cite the confirmation in `provenance`.
 
-   If confirmation is unavailable for a noncritical gap, you may proceed with an explicit assumption. Record the assumption, its risk, and how it could affect the decision. Set the source record's `evidence_status` to `inferencia/hipótesis` and keep dependent work provisional.
+   If confirmation is unavailable for a noncritical gap, you may proceed with an explicit assumption. Write the assumption in `assumption`, its risk in `risk`, and its impact on the decision in `impact`. Set the source record's `evidence_status` to `inferencia/hipótesis` and keep dependent work provisional.
 
-   Treat compliance, regulatory, and standards requirements, business and stakeholder priorities, and acceptable trade-offs between quality attributes as critical information that requires explicit confirmation. If any of these are still unclear, record the gap in `missing_information`, ask the user to confirm it, and keep dependent work provisional. Follow the stop conditions in `.kataliarc/metamodel/process.md` if the gap prevents a responsible recommendation.
+   Set `critical: true` on source records for compliance, regulatory, and standards requirements, business and stakeholder priorities, and acceptable trade-offs between quality attributes. These records require explicit confirmation. For an unresolved critical gap, record it in `missing_information`, ask the user to confirm it, and set the source record's `evidence_status` to `desconocida`. Block each scenario that depends on it. Defer tactics, alternatives, and decisions that depend on those scenarios until the source is confirmed.
 
    In the KatalIArc practitioner survey (n = 12), respondents identified compliance or regulation (83%), business and stakeholder priorities (75%), and acceptable quality trade-offs (67%) as information that requires explicit validation.
 
-4. Derive quality scenarios from the reviewed source records. Set each `QualityScenario`'s `evidence_status` independently, using the evidence for that scenario.
+4. Derive quality scenarios from the reviewed source records. Assign a stable `id` to each referenced source record and list those IDs in each scenario's `source_refs`. Set each `QualityScenario`'s `evidence_status` independently, using the evidence for that scenario.
 5. During prioritization, record stakeholder-confirmed priorities in `context.json` and group scenario IDs in `utility-tree.json`.
 6. Use `kataliarc validate` to check the source evidence fields and verify that the utility-tree references point to existing scenarios under the correct quality attributes.
-7. Report what is ready for Toulmin and any open questions.
+7. Report what is ready for Toulmin and list any blocked scenarios with their unconfirmed critical source IDs and open questions.
 
 Preserve provenance and missing information; do not turn inferences into facts. Set priority to `A`, `M`, or `B` only when the client representative confirms it. Keep `mandatory` separate from priority. When prioritizing, update priority in `context.json` and keep the utility tree as ID references only.
 

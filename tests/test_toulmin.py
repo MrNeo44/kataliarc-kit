@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 
+import pytest
+
 from kataliarc import cli
 from kataliarc.rag import OpenAIVectorStoreRetriever
 from kataliarc.toulmin import QUALITY_MODEL, build_toulmin_input, canonical_attribute, load_tactic_catalog, matching_tactics
@@ -226,6 +228,79 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
     assert package["repository"]["repository_path"] == str(repo.resolve())
     assert cli.run_stage("evaluate", False) == 0
     assert len(calls) == 1
+
+
+def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex", language="en") == 0
+    artifacts = tmp_path / ".kataliarc"
+    path = artifacts / "context.json"
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["business_requirements"] = [{
+        "id": "BR-01", "description": "Hypothetical regulatory requirement",
+        "critical": True, "evidence_status": "desconocida",
+    }]
+    context["quality_scenarios"] = [{
+        "id": "QS-01", "description": "Hypothetical recovery scenario", "quality_attribute": "availability",
+        "source_refs": ["BR-01"], "evidence_status": "documentada",
+        "missing_information": ["Confirm the requirements that apply"],
+    }]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    with monkeypatch.context() as blocked_run:
+        blocked_run.setattr(cli, "AgentProvider", lambda: pytest.fail("A fully blocked design should not start a provider"))
+        assert cli.run_stage("design", True, rag_enabled=False) == 0
+
+    data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
+    scenario = data["quality_scenarios"][0]
+    assert scenario["scenario_readiness"] == "blocked"
+    assert scenario["source_refs"] == scenario["blocked_by"] == ["BR-01"]
+    assert scenario["evidence_status"] == "documentada"
+    assert data["tactic_catalog"]["candidate_tactics_by_scenario"]["QS-01"] == []
+
+    analysis_path = artifacts / "repository-analysis.json"
+    previous_analysis = json.loads(analysis_path.read_text(encoding="utf-8"))
+    assert previous_analysis.pop("managed_by") == "kataliarc-toulmin"
+    analysis_path.write_text(json.dumps(previous_analysis), encoding="utf-8")
+    context["business_requirements"][0]["evidence_status"] = "documentada"
+    context["quality_scenarios"][0]["missing_information"] = []
+    path.write_text(json.dumps(context), encoding="utf-8")
+    monkeypatch.setattr(cli.AgentProvider, "run", lambda *args: cli.AgentResult(0))
+
+    assert cli.run_stage("design", True, rag_enabled=False) == 0
+
+    data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
+    assert data["quality_scenarios"][0]["scenario_readiness"] == "ready"
+    assert "blocked_by" not in data["quality_scenarios"][0]
+    assert json.loads(analysis_path.read_text(encoding="utf-8"))["managed_by"] == "kataliarc-toulmin"
+
+
+def test_design_allows_scenarios_based_on_a_noncritical_assumption(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex", language="en") == 0
+    artifacts = tmp_path / ".kataliarc"
+    path = artifacts / "context.json"
+    context = json.loads(path.read_text(encoding="utf-8"))
+    context["architectural_context"] = {
+        "id": "CTX-01", "evidence_status": "inferencia/hipótesis",
+        "assumption": "Hypothetical assumption about team availability",
+        "risk": "Staffing may change",
+        "impact": "Operational estimates remain provisional",
+    }
+    context["quality_scenarios"] = [
+        {"id": "QS-01", "description": "Hypothetical scenario", "source_refs": ["CTX-01"]},
+        {
+            "id": "QS-02", "description": "Hypothetical scenario with an open question",
+            "source_refs": ["CTX-01"], "missing_information": ["Confirm operating hours"],
+        },
+    ]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    monkeypatch.setattr(cli.AgentProvider, "run", lambda *args: cli.AgentResult(0))
+
+    assert cli.run_stage("design", True, rag_enabled=False) == 0
+
+    scenarios = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))["quality_scenarios"]
+    assert [scenario["scenario_readiness"] for scenario in scenarios] == ["ready", "pending"]
+    assert all(scenario["source_refs"] == ["CTX-01"] and "blocked_by" not in scenario for scenario in scenarios)
 
 
 def test_init_accepts_vector_store_id_without_persisting_credentials(tmp_path, monkeypatch):

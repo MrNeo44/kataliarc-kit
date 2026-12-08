@@ -9,6 +9,10 @@ classDiagram
     +string description
     +string provenance
     +evidence_status evidence_status
+    +boolean critical
+    +string assumption
+    +string risk
+    +string impact
   }
   class BusinessGoal {
     +string id
@@ -16,6 +20,10 @@ classDiagram
     +string success_measure
     +string provenance
     +evidence_status evidence_status
+    +boolean critical
+    +string assumption
+    +string risk
+    +string impact
   }
   class BusinessRequirement {
     +string id
@@ -23,6 +31,10 @@ classDiagram
     +priority priority
     +string provenance
     +evidence_status evidence_status
+    +boolean critical
+    +string assumption
+    +string risk
+    +string impact
   }
   class ArchitecturalProblem {
     +string id
@@ -31,11 +43,16 @@ classDiagram
     +string[] assumptions
   }
   class ArchitecturalContext {
+    +string id
     +string system_domain
     +string team_capabilities
     +string technology_environment
     +string provenance
     +evidence_status evidence_status
+    +boolean critical
+    +string assumption
+    +string risk
+    +string impact
   }
   class ArchitecturalConstraint {
     +string id
@@ -43,6 +60,10 @@ classDiagram
     +boolean mandatory
     +string provenance
     +evidence_status evidence_status
+    +boolean critical
+    +string assumption
+    +string risk
+    +string impact
   }
   class QualityAttribute {
     +string name
@@ -51,6 +72,7 @@ classDiagram
   class QualityScenario {
     +string id
     +string source
+    +string[] source_refs
     +string stimulus
     +string environment
     +string artifact
