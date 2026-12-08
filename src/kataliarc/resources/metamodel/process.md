@@ -29,13 +29,17 @@ This document describes the process flow shared by the methodological skills. Se
 ## Pohl elicitation sequence
 
 1. Read the existing project context and the relevant source material supplied for the project. Identify the provenance of important statements and record any uncertainty about their origin.
-2. Establish the business problem, goals, system boundary, team capabilities, technology environment, requirements, and constraints. Use the corresponding entities in `domain.json`; do not force unknown fields to invented values.
+2. Establish the business problem, goals, system boundary, team capabilities, technology environment, requirements, and constraints. For each source entity (`BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint`), record `provenance` and `evidence_status` in `context.json`. Cite the supporting source or note what you checked. Use `documentada` for sourced information, `inferencia/hipótesis` for an inference or assumption, and `desconocida` for missing information.
 3. Derive candidate architectural drivers and quality attributes from the stated goals, requirements, and constraints. Use [the ISO/IEC 25010 product quality model](iso-25010-2023.json) as a reference for standard names, and preserve project-specific attributes. Keep stakeholder statements distinct from agent interpretations.
-4. Elicit quality scenarios using stimulus, environment, response, response measure, acceptance criteria, and known context. Record missing information, assumptions, provenance, and evidence status.
-5. Resolve requirement gaps when the supplied sources establish an answer and cite the source of each resolution. Ask a targeted stakeholder question only if the available information leaves a gap unresolved. Record the sources checked, the open question, and its impact on design.
-6. Ask the client representative to confirm scenario priorities. Until confirmed, leave priority pending/unknown. Keep mandatory constraints separate from priority.
-7. Group scenario IDs by quality attribute in the utility tree. The scenario definition and priority remain canonical in `context.json`; do not duplicate them in the tree.
-8. Hand the problem, context, constraints, and confirmed or explicitly pending scenarios to Toulmin. Do not propose tactics or alternatives as part of Pohl's role.
+4. Before eliciting scenarios, ask the user a targeted question about any source information that remains undocumented. When delegated, pass the question to the coordinating session. Record the question and its impact on design. If the user confirms the information, set its `evidence_status` to `documentada` and cite the confirmation in `provenance`. If confirmation is unavailable for a noncritical gap, you may proceed with an explicit assumption. Record the assumption, its risk, and how it could affect the decision. Set the source record's `evidence_status` to `inferencia/hipótesis` and keep dependent work provisional.
+5. Treat compliance, regulatory, and standards requirements, business and stakeholder priorities, and acceptable trade-offs between quality attributes as critical information that requires explicit confirmation. Record unresolved critical gaps in `missing_information` and ask the user to confirm them. Keep dependent work provisional and follow the [stop conditions](#feedback-and-stop-conditions) if the gap prevents a responsible recommendation.
+
+   In the KatalIArc practitioner survey (n = 12), respondents identified compliance or regulation (83%), business and stakeholder priorities (75%), and acceptable quality trade-offs (67%) as information that requires explicit validation.
+
+6. Elicit quality scenarios using stimulus, environment, response, response measure, acceptance criteria, and known context. Record missing information, assumptions, and provenance. Set each scenario's `evidence_status` independently, using the evidence for that scenario.
+7. Ask the client representative to confirm scenario priorities. Until confirmed, leave priority pending/unknown. Keep mandatory constraints separate from priority.
+8. Group scenario IDs by quality attribute in the utility tree. The scenario definition and priority remain canonical in `context.json`; do not duplicate them in the tree.
+9. Hand the problem, context, constraints, and confirmed or explicitly pending scenarios to Toulmin. Do not propose tactics or alternatives as part of Pohl's role.
 
 ## Walton evaluation and follow-up
 
