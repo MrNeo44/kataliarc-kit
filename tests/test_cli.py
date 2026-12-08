@@ -81,6 +81,37 @@ def test_validate_accepts_empty_init(tmp_path, monkeypatch):
     assert cli.validate() == 0
 
 
+def test_validate_accepts_source_evidence_and_legacy_entries(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cli.init("codex")
+    context_path = Path(".kataliarc/context.json")
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    context["business_problems"] = [{"evidence_status": "desconocida"}]
+    context["business_goals"] = [
+        "Hypothetical legacy goal",
+        {"evidence_status": "inferencia/hipótesis"},
+    ]
+    context["business_requirements"] = [
+        "Hypothetical legacy requirement",
+        {"provenance": "Hypothetical project brief", "evidence_status": "documentada"},
+    ]
+    context["architectural_context"] = {"provenance": "Hypothetical project notes"}
+    context["constraints"] = ["Hypothetical legacy constraint", {"description": "Hypothetical constraint"}]
+    context_path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 0
+
+
+def test_validate_rejects_unknown_business_requirement_evidence_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    cli.init("codex")
+    context_path = Path(".kataliarc/context.json")
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    context["business_requirements"] = [{"evidence_status": "verified"}]
+    context_path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 1
+    assert "context.json.business_requirements[0].evidence_status" in capsys.readouterr().err
+
+
 def test_validate_checks_references_and_priorities(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     cli.init("codex")

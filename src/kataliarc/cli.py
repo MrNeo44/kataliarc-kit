@@ -9,6 +9,8 @@ from typing import Any, Optional
 import uuid
 from datetime import datetime, timezone
 
+from jsonschema import Draft202012Validator
+
 from .adapters import ADAPTERS, get_adapter
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
@@ -262,6 +264,26 @@ def load_json(path: Path) -> Any:
         raise ValueError(f"{path}: {exc}") from exc
 
 
+def _context_source_errors(context: dict) -> list[str]:
+    schema_path = Path(__file__).resolve().parent / "resources" / "schemas" / "context.schema.json"
+    schema = load_json(schema_path)
+    source_fields = (
+        "business_problems",
+        "business_goals",
+        "business_requirements",
+        "architectural_context",
+        "constraints",
+    )
+    source_schema = {
+        "$defs": schema["$defs"],
+        "properties": {field: schema["properties"][field] for field in source_fields},
+    }
+    return [
+        f"context.json{error.json_path[1:]}: {error.message}"
+        for error in Draft202012Validator(source_schema).iter_errors(context)
+    ]
+
+
 def validate() -> int:
     errors: list[str] = []
     legacy_utility_tree = False
@@ -278,6 +300,8 @@ def validate() -> int:
         for key in FILES["context.json"]:
             if not isinstance(context.get(key), list):
                 errors.append(f"context.json: {key} debe ser una lista")
+        if not errors:
+            errors.extend(_context_source_errors(context))
         scenarios = context.get("quality_scenarios", [])
         ids = [s.get("id") for s in scenarios if isinstance(s, dict)]
         valid = set(ids)

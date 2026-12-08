@@ -8,17 +8,21 @@ classDiagram
     +string id
     +string description
     +string provenance
+    +evidence_status evidence_status
   }
   class BusinessGoal {
     +string id
     +string description
     +string success_measure
+    +string provenance
+    +evidence_status evidence_status
   }
   class BusinessRequirement {
     +string id
     +string description
     +priority priority
     +string provenance
+    +evidence_status evidence_status
   }
   class ArchitecturalProblem {
     +string id
@@ -30,6 +34,8 @@ classDiagram
     +string system_domain
     +string team_capabilities
     +string technology_environment
+    +string provenance
+    +evidence_status evidence_status
   }
   class ArchitecturalConstraint {
     +string id
