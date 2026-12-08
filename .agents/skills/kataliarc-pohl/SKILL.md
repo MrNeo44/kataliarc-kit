@@ -27,6 +27,11 @@ Apply the requested phase directly in the current session.
 1. Review the stakeholder information in `.kataliarc/context.md`, the existing `.kataliarc/context.json`, and the relevant sources supplied for the project.
 2. During elicitation, structure context, requirements, constraints, and quality scenarios in `context.json`. Resolve requirement gaps that the supplied sources can answer and cite the source of each resolution.
 3. Ask the stakeholder a targeted question only when the sources leave a requirement gap unresolved. Record the sources checked, the open question, and its impact. When delegated, pass the question to the coordinating session.
+
+   Require explicit confirmation of which regulations and standards apply, what the business and its stakeholders prioritize, and which trade-offs between quality attributes they accept. If the sources leave any of these open, record the gap in `missing_information` and ask for confirmation. Keep dependent work provisional and follow the process stop conditions if the gap prevents a responsible recommendation. For other gaps, you can proceed with an explicit assumption if you record its risk and how it could affect the decision.
+
+   In the KatalIArc practitioner survey (n = 12), respondents most often called for explicit validation of regulations and compliance (83%), business and stakeholder priorities (75%), and acceptable trade-offs between quality attributes (67%).
+
 4. During prioritization, record stakeholder-confirmed priorities in `context.json` and group scenario IDs in `utility-tree.json`.
 5. Use `kataliarc validate` to check that the utility-tree references point to existing scenarios under the correct quality attributes.
 6. Report what is ready for Toulmin and any open questions.
