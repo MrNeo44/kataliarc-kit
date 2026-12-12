@@ -70,19 +70,34 @@ def _write_cache(path: Path, catalog_sha256: str, model: str, embeddings: list[l
 
 
 def _rank_tactics(
-    query: list[float], documents: list[list[float]], tactics: list[dict], top_k: int, min_score: float | None,
-) -> list[dict]:
+    query: list[float], documents: list[list[float]], tactics: list[dict],
+) -> list[tuple[float, dict]]:
     matches = []
     for tactic, document in zip(tactics, documents):
         score = math.fsum(query_value * document_value for query_value, document_value in zip(query, document))
-        score = max(-1.0, min(1.0, score))
-        if min_score is None or score >= min_score:
-            matches.append((score, tactic))
+        matches.append((max(-1.0, min(1.0, score)), tactic))
     matches.sort(key=lambda match: (-match[0], match[1]["id"]))
-    return [
-        {**tactic, "match_type": "semantic", "score": round(score, 4)}
-        for score, tactic in matches[:top_k]
+    return matches
+
+
+def _largest_gap_cutoff(
+    scores: list[float], k_min: int, k_max: int, buffer: int,
+) -> tuple[int | None, float | None, int]:
+    count = len(scores)
+    if count <= k_min:
+        return None, None, count
+    gaps = [
+        scores[index - 1] - scores[index]
+        for index in range(k_min, min(k_max, count - 1) + 1)
     ]
+    largest_gap = max(gaps)
+    # Equal drops can differ by a few bits after subtracting cosine scores.
+    offset = next(
+        offset for offset, gap in enumerate(gaps)
+        if math.isclose(gap, largest_gap, rel_tol=0.0, abs_tol=1e-15)
+    )
+    cut_index = k_min + offset
+    return cut_index, gaps[offset], min(cut_index + buffer, k_max, count)
 
 
 def search_catalog(
@@ -93,16 +108,23 @@ def search_catalog(
     if not isinstance(options, dict):
         options = {}
     model = options.get("embedding_model", _DEFAULT_MODEL)
+    method = options.get("semantic_cutoff", "largest_gap")
+    k_min = options.get("semantic_k_min", 3)
+    k_max = options.get("semantic_k_max", 15)
+    buffer = options.get("semantic_buffer", 2)
     top_k = options.get("semantic_top_k", _DEFAULT_TOP_K)
     min_score = options.get("semantic_min_score")
     warnings: list[str] = []
+    cutoffs: list[dict] = []
     report = {
         "status": "skipped",
         "model": model if isinstance(model, str) else _DEFAULT_MODEL,
         "catalog_sha256": catalog_sha256,
-        "top_k": top_k if type(top_k) is int else _DEFAULT_TOP_K,
+        "cutoffs": cutoffs,
         "warnings": warnings,
     }
+    if method == "fixed":
+        report["top_k"] = top_k if type(top_k) is int else _DEFAULT_TOP_K
 
     rag = config.get("rag")
     if isinstance(rag, dict) and not rag.get("enabled", True):
@@ -110,11 +132,26 @@ def search_catalog(
         return candidates, report
     if (
         not isinstance(model, str) or not model.strip()
-        or type(top_k) is not int or top_k < 0
+        or (method == "fixed" and (type(top_k) is not int or top_k < 0))
         or (min_score is not None and (type(min_score) not in (int, float) or not -math.inf < min_score < math.inf))
     ):
         report["status"] = "error"
-        warnings.append("Invalid Toulmin config. Set a model name, a nonnegative integer top_k and a finite min_score or null.")
+        warnings.append(
+            "Invalid Toulmin config. Set an embedding model name, a nonnegative integer semantic_top_k for fixed mode, "
+            "and a finite semantic_min_score or null."
+        )
+        return candidates, report
+    if (
+        method not in ("largest_gap", "fixed")
+        or any(type(value) is not int for value in (k_min, k_max, buffer))
+        or not 1 <= k_min <= k_max
+        or buffer < 0
+    ):
+        report["status"] = "error"
+        warnings.append(
+            "Invalid Toulmin config. Set semantic_cutoff to largest_gap or fixed, use integer bounds satisfying "
+            "1 <= semantic_k_min <= semantic_k_max, and set semantic_buffer to a nonnegative integer."
+        )
         return candidates, report
 
     queries = {}
@@ -123,7 +160,7 @@ def search_catalog(
             text = _embedding_text(scenario, _SCENARIO_FIELDS)
             if text:
                 queries[scenario["id"]] = text
-    if not queries or not tactics or top_k == 0:
+    if not queries or not tactics or (method == "fixed" and top_k == 0):
         return candidates, report
 
     api_key = configured_value("OPENAI_API_KEY", artifacts_dir.parent)
@@ -152,6 +189,27 @@ def search_catalog(
         return candidates, report
 
     for scenario_id, vector in zip(queries, query_vectors):
-        candidates[scenario_id] = _rank_tactics(vector, catalog_vectors, tactics, top_k, min_score)
+        ranked = _rank_tactics(vector, catalog_vectors, tactics)
+        eligible = [score for score, _ in ranked if min_score is None or score >= min_score]
+        if method == "fixed":
+            cut_index, largest_gap = None, None
+            selected = min(top_k, len(eligible))
+        else:
+            cut_index, largest_gap, selected = _largest_gap_cutoff(eligible, k_min, k_max, buffer)
+        candidates[scenario_id] = [
+            {**tactic, "match_type": "semantic", "score": round(score, 4)}
+            for score, tactic in ranked[:selected]
+        ]
+        cutoffs.append({
+            "scenario_id": scenario_id,
+            "method": method,
+            "k_min": k_min,
+            "k_max": k_max,
+            "buffer": buffer,
+            "cut_index": cut_index,
+            "largest_gap": round(largest_gap, 4) if largest_gap is not None else None,
+            "selected": selected,
+            "scores": [{"id": tactic["id"], "score": round(score, 4)} for score, tactic in ranked],
+        })
     report["status"] = "ok"
     return candidates, report

@@ -2,6 +2,7 @@ from collections import Counter
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 from urllib.error import HTTPError
@@ -51,6 +52,7 @@ def mock_embeddings(monkeypatch):
             return io.BytesIO(json.dumps({"data": list(reversed(rows))}).encode("utf-8"))
 
         monkeypatch.setenv("OPENAI_API_KEY", "test-embeddings-key")
+        monkeypatch.delenv("OPENAI_VECTOR_STORE_ID", raising=False)
         monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: OpenAIEmbedder(key, opener=open_request))
         return requests
 
@@ -131,7 +133,7 @@ def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_sc
         outside_limit["name"]: [1, 1], below_threshold["name"]: [0, 1], "Disponibilidad": [1, 0],
     }
     requests = mock_embeddings(lambda text: vectors[text.splitlines()[0]])
-    config = {"toulmin": {"semantic_top_k": 3, "semantic_min_score": 0.1}}
+    config = {"toulmin": {"semantic_cutoff": "fixed", "semantic_top_k": 3, "semantic_min_score": 0.1}}
 
     result = build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
     catalog = result["tactic_catalog"]
@@ -148,10 +150,19 @@ def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_sc
     assert catalog["semantic_search"] == {
         "status": "ok", "model": "text-embedding-3-small",
         "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(), "top_k": 3, "warnings": [],
+        "cutoffs": [{
+            "scenario_id": "S1", "method": "fixed", "k_min": 3, "k_max": 15, "buffer": 2,
+            "cut_index": None, "largest_gap": None, "selected": 3,
+            "scores": [
+                {"id": "TEST-A", "score": 1.0},
+                {"id": "TEST-Z", "score": 1.0},
+                {"id": "TEST-B", "score": 0.8944},
+                {"id": "TEST-C", "score": 0.7071},
+                {"id": "TEST-D", "score": 0.0},
+            ],
+        }],
     }
-    assert catalog["full_summary"] == [
-        {key: tactic[key] for key in ("id", "name", "target_attributes", "mechanism")} for tactic in tactics
-    ]
+    assert "full_summary" not in catalog
 
     config["toulmin"]["semantic_top_k"] = 8
     result = build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
@@ -159,6 +170,85 @@ def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_sc
         "TEST-A", "TEST-Z", "TEST-B", "TEST-C",
     ]
     assert len(requests) == 3  # Only the scenario was re-embedded after changing top_k.
+
+
+@pytest.mark.parametrize(("scores", "options", "cut_index", "largest_gap", "selected"), [
+    pytest.param([0.82, 0.79, 0.74, 0.71, 0.52, 0.50, 0.49], {"semantic_top_k": 1}, 4, 0.19, 6, id="largest-gap"),
+    pytest.param(
+        [0.99, 0.79, 0.76, 0.74, 0.70, 0.69, 0.08],
+        {"semantic_k_min": 3, "semantic_k_max": 4}, 4, 0.04, 4, id="bounded-range",
+    ),
+    pytest.param([0.97, 0.94, 0.90, 0.80, 0.70, 0.68], {}, 3, 0.1, 5, id="earliest-tied-gap"),
+    pytest.param([0.82, 0.79, 0.74], {}, None, None, 3, id="at-minimum"),
+    pytest.param(
+        [0.95, 0.90, 0.86, 0.85, 0.83, 0.60, 0.59],
+        {"semantic_min_score": 0.8}, 4, 0.02, 5, id="filter-before-gap",
+    ),
+    pytest.param([0.8, 0.7, 0.6, 0.4], {"semantic_min_score": 0.65}, None, None, 2, id="below-minimum"),
+    pytest.param([0.8, 0.7, 0.6, 0.4], {"semantic_min_score": 0.9}, None, None, 0, id="all-filtered"),
+])
+def test_semantic_catalog_applies_adaptive_cutoff(
+    tmp_path, mock_embeddings, scores, options, cut_index, largest_gap, selected,
+):
+    artifacts = tmp_path / ".kataliarc"
+    artifacts.mkdir()
+    scenario = {"id": "S1", "description": "Restore a hypothetical service after a replica fails."}
+    (artifacts / "context.json").write_text(json.dumps({"quality_scenarios": [scenario]}), encoding="utf-8")
+    scores_by_id = {f"T-{index:02}": score for index, score in enumerate(scores, start=1)}
+    tactics = [{"id": identifier, "name": identifier} for identifier in reversed(scores_by_id)]
+    catalog_path = tmp_path / "catalog.json"
+    catalog_path.write_text(json.dumps({"source": {}, "tactics": tactics}), encoding="utf-8")
+
+    def vector_for(text):
+        if text == scenario["description"]:
+            return [1, 0]
+        score = scores_by_id[text]
+        return [score, math.sqrt(1 - score * score)]
+
+    mock_embeddings(vector_for)
+    package = build_toulmin_input(artifacts, tmp_path, {"toulmin": options}, catalog_path=catalog_path)
+    catalog = package["tactic_catalog"]
+    cutoffs = catalog["semantic_search"]["cutoffs"]
+    expected_scores = [{"id": identifier, "score": score} for identifier, score in scores_by_id.items()]
+    assert catalog["semantic_search"]["status"] == "ok"
+    assert cutoffs == [{
+        "scenario_id": "S1", "method": "largest_gap",
+        "k_min": options.get("semantic_k_min", 3), "k_max": options.get("semantic_k_max", 15), "buffer": 2,
+        "cut_index": cut_index, "largest_gap": largest_gap, "selected": selected, "scores": expected_scores,
+    }]
+    assert [{"id": item["id"], "score": item["score"]} for item in catalog["candidate_tactics_by_scenario"]["S1"]] == (
+        expected_scores[:selected]
+    )
+    assert "full_summary" not in catalog
+
+
+@pytest.mark.parametrize("options", [
+    {"semantic_k_min": 5, "semantic_k_max": 4},
+    {"semantic_k_min": 0},
+    {"semantic_k_min": 3.0},
+    {"semantic_k_max": "15"},
+    {"semantic_k_max": True},
+    {"semantic_buffer": -1},
+    {"semantic_buffer": 1.5},
+    {"semantic_cutoff": "unknown"},
+    {"semantic_cutoff": "fixed", "semantic_top_k": "8"},
+])
+def test_invalid_semantic_cutoff_config_reports_error_before_embedding(tmp_path, monkeypatch, options):
+    artifacts = tmp_path / ".kataliarc"
+    artifacts.mkdir()
+    (artifacts / "context.json").write_text(json.dumps({
+        "quality_scenarios": [{"id": "S1", "description": "Hypothetical recovery"}],
+    }), encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.delenv("OPENAI_VECTOR_STORE_ID", raising=False)
+    monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("Invalid config skips embeddings"))
+
+    catalog = build_toulmin_input(artifacts, tmp_path, {"toulmin": options})["tactic_catalog"]
+    assert catalog["candidate_tactics_by_scenario"] == {"S1": []}
+    search = catalog["semantic_search"]
+    assert search["status"] == "error"
+    assert search["cutoffs"] == []
+    assert search["warnings"] and "Invalid Toulmin config" in search["warnings"][0]
 
 
 def test_iso_25010_attributes_are_normalized_for_scenario_metadata():
@@ -221,13 +311,13 @@ def test_semantic_catalog_skips_without_a_key_or_when_rag_is_disabled(tmp_path, 
 
     catalog = build_toulmin_input(artifacts, tmp_path, {"rag": {"enabled": enabled}})["tactic_catalog"]
     assert catalog["candidate_tactics_by_scenario"] == {"S1": []}
-    assert len(catalog["full_summary"]) == len(load_tactic_catalog()["tactics"])
+    assert "full_summary" not in catalog
     assert catalog["semantic_search"]["status"] == "skipped"
     assert ("OPENAI_API_KEY" if enabled else "--no-rag") in catalog["semantic_search"]["warnings"][0]
-    assert catalog["semantic_search"]["top_k"] == 8
+    assert catalog["semantic_search"]["cutoffs"] == []
 
 
-def test_semantic_api_failure_preserves_full_catalog_and_adr_retrieval(tmp_path, monkeypatch):
+def test_semantic_api_failure_preserves_scenario_adr_retrieval(tmp_path, monkeypatch):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir()
     (artifacts / "context.json").write_text(json.dumps({
@@ -244,8 +334,9 @@ def test_semantic_api_failure_preserves_full_catalog_and_adr_retrieval(tmp_path,
     )
     catalog = result["tactic_catalog"]
     assert catalog["candidate_tactics_by_scenario"] == {"S1": []}
-    assert len(catalog["full_summary"]) == len(load_tactic_catalog()["tactics"])
+    assert "full_summary" not in catalog
     assert catalog["semantic_search"]["status"] == "error"
+    assert catalog["semantic_search"]["cutoffs"] == []
     assert catalog["semantic_search"]["warnings"] == ["OpenAI embeddings request failed (HTTP 429)."]
     assert result["rag"]["status"] == "retrieved"
     assert [(query["scenario_id"], query["tactic_id"]) for query in result["rag"]["queries"]] == [("S1", None)]
@@ -260,13 +351,13 @@ def test_tactics_schema_accepts_legacy_records_and_checks_candidate_origin():
     valid_tactics = [
         legacy,
         {**legacy, "candidate_origin": {"match_type": "semantic", "score": 0.8765}},
-        {**legacy, "candidate_origin": {"match_type": "agent", "score": None, "justification": "The mechanism reduces recovery time."}},
         {**legacy, "candidate_origin": {"match_type": "derived", "justification": "The concurrent writes need a new mechanism."}},
     ]
     assert validator.is_valid({**cli.FILES["tactics.json"], "tactics": valid_tactics})
     for origin in (
         None, {"match_type": "attribute"}, {"match_type": "semantic"},
-        {"match_type": "semantic", "score": None}, {"match_type": "agent", "score": 0.5},
+        {"match_type": "semantic", "score": None},
+        {"match_type": "agent", "score": None, "justification": "The mechanism reduces recovery time."},
         {"match_type": "derived", "score": None, "justification": "   "},
     ):
         assert not validator.is_valid({**cli.FILES["tactics.json"], "tactics": [{**legacy, "candidate_origin": origin}]})
@@ -373,11 +464,17 @@ def test_vector_store_adapter_posts_to_search_endpoint_with_bounded_request():
     assert "secret" not in json.dumps(result)
 
 
-@pytest.mark.parametrize(("language", "no_repeat_questions", "no_restate"), [
-    ("en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content"),
-    ("es", "No vuelvas a preguntar al usuario.", "No repitas tácticas del catálogo ni contenido de los ADR"),
+@pytest.mark.parametrize(("language", "no_repeat_questions", "no_restate", "applicability", "empty_search"), [
+    (
+        "en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content",
+        "justify applicability in the T4 argument", "If there are no candidates (search skipped or empty)",
+    ),
+    (
+        "es", "No vuelvas a preguntar al usuario.", "No repitas tácticas del catálogo ni contenido de los ADR",
+        "Justifica la aplicabilidad en el argumento de T4", "Si la búsqueda se omitió o no produjo candidatas",
+    ),
 ])
-def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_questions, no_restate):
+def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_questions, no_restate, applicability, empty_search):
     prompt = build_design_prompt(Path(".kataliarc/toulmin-input.json"), language)
     steps = re.findall(r"^[a-d]\. .+$", prompt, re.MULTILINE)
     assert [step[:2] for step in steps] == ["a.", "b.", "c.", "d."]
@@ -389,14 +486,14 @@ def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_que
     assert all(fragment in model_step for fragment in (
         "ExpertHeuristic (HEU-NN)", '"Model knowledge with no citable source"', '"inferencia/hipótesis"', no_restate,
     ))
-    assert (
-        explicit_step.index("tactic_catalog.candidate_tactics_by_scenario")
-        < explicit_step.index("tactic_catalog.full_summary")
-        < explicit_step.index("rag.results")
-    )
-    assert "Candidate selection" in explicit_step
+    assert explicit_step.index("tactic_catalog.candidate_tactics_by_scenario") < explicit_step.index("rag.results")
+    assert applicability in explicit_step
+    assert empty_search in explicit_step
+    assert "full_summary" not in prompt
+    assert "Candidate selection" not in prompt
+    assert "match_type agent" not in design_step
     assert all(fragment in design_step for fragment in (
-        "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs", "candidate_origin", "semantic", "agent", "derived",
+        "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs", "candidate_origin", "semantic", "derived",
     ))
 
 
@@ -435,7 +532,9 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
     assert calls[0][2] == project
     catalog = calls[0][3]["tactic_catalog"]
     assert catalog["semantic_search"]["status"] == "ok"
-    assert len(catalog["candidate_tactics_by_scenario"]["S1"]) == 8
+    [cutoff] = catalog["semantic_search"]["cutoffs"]
+    assert (cutoff["method"], cutoff["cut_index"], cutoff["selected"]) == ("largest_gap", 3, 5)
+    assert len(catalog["candidate_tactics_by_scenario"]["S1"]) == 5
     assert all(candidate["match_type"] == "semantic" for candidate in catalog["candidate_tactics_by_scenario"]["S1"])
     embeddings_request_count = len(requests)
 
