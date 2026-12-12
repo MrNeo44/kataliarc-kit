@@ -1,19 +1,22 @@
 from collections import Counter
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
+from urllib.error import HTTPError
 
 import pytest
+from jsonschema import Draft202012Validator
 
-from kataliarc import cli
-from kataliarc.rag import OpenAIVectorStoreRetriever
+from kataliarc import catalog_search, cli
+from kataliarc.rag import OpenAIEmbedder, OpenAIVectorStoreRetriever
 from kataliarc.toulmin import (
     QUALITY_MODEL,
     build_design_prompt,
     build_toulmin_input,
     canonical_attribute,
     load_tactic_catalog,
-    matching_tactics,
 )
 
 
@@ -32,13 +35,36 @@ class FakeRetriever:
         }]
 
 
-def test_toulmin_retrieves_by_scenario_and_candidate_tactic_and_preserves_provenance(tmp_path):
+@pytest.fixture
+def mock_embeddings(monkeypatch):
+    def install(vector_for):
+        requests = []
+
+        def open_request(request, *, timeout):
+            assert request.full_url == "https://api.openai.com/v1/embeddings"
+            assert request.get_method() == "POST"
+            assert request.get_header("Authorization") == "Bearer test-embeddings-key"
+            payload = json.loads(request.data)
+            assert payload["encoding_format"] == "float"
+            requests.append(payload)
+            rows = [{"index": index, "embedding": vector_for(text)} for index, text in enumerate(payload["input"])]
+            return io.BytesIO(json.dumps({"data": list(reversed(rows))}).encode("utf-8"))
+
+        monkeypatch.setenv("OPENAI_API_KEY", "test-embeddings-key")
+        monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: OpenAIEmbedder(key, opener=open_request))
+        return requests
+
+    return install
+
+
+def test_toulmin_retrieves_by_scenario_and_candidate_tactic_and_preserves_provenance(tmp_path, mock_embeddings):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir()
     (artifacts / "context.json").write_text(json.dumps({
         "constraints": ["Must keep data consistent"],
         "quality_scenarios": [{"id": "S1", "quality_attribute": "performance", "description": "P95 under 200ms"}],
     }), encoding="utf-8")
+    mock_embeddings(lambda text: [1, 0])
     retriever = FakeRetriever()
     result = build_toulmin_input(
         artifacts,
@@ -58,33 +84,84 @@ def test_toulmin_retrieves_by_scenario_and_candidate_tactic_and_preserves_proven
     assert result["safety"]["rag_store_was_modified"] is False
 
 
-def test_toulmin_matches_catalog_entry_for_an_additional_quality_attribute(tmp_path):
+def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_scenarios(tmp_path, mock_embeddings):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir()
+    scenario = {
+        "id": "S1",
+        "quality_attribute": "Disponibilidad",
+        "description": "Keep hypothetical reservations available after a replica fails",
+        "stimulus": "A replica fails",
+        "environment": "During checkout",
+        "artifact": "Reservation database",
+        "response": "Resume writes",
+        "response_measure": "Within 30 seconds",
+    }
     (artifacts / "context.json").write_text(json.dumps({
+        "business_requirements": [{"id": "BR-01", "critical": True, "evidence_status": "desconocida"}],
         "quality_scenarios": [
-            {"id": "S1", "quality_attribute": "Observabilidad operativa", "description": "Trace a reservation"},
-            {"id": "S2", "quality_attribute": "Disponibilidad", "description": "Recover after a fault"},
+            scenario,
+            {"id": "S2", "quality_attribute": "availability", "description": "Hypothetical blocked scenario", "source_refs": ["BR-01"]},
         ],
     }), encoding="utf-8")
-    entry = {
-        "id": "TEST-OBSERVABILITY",
-        "name": "Trace reservation activity",
-        "target_attributes": ["observabilidad operativa"],
-        "mechanism": "Propagate and record a reservation correlation identifier.",
-        "conditions": ["The relevant components propagate the identifier."],
-        "limitations": ["A partial trace can omit downstream effects."],
+    tied = {
+        "id": "TEST-Z",
+        "name": "Fail over to standby",
+        "target_attributes": ["fault-tolerance"],
+        "mechanism": "Activate a standby after detecting a fault.",
+        "conditions": ["A synchronized standby is available.", "Failover is rehearsed."],
+        "limitations": ["Pending writes can be lost."],
         "source_refs": ["test:validated-entry"],
     }
+    first = {**tied, "id": "TEST-A", "name": "Redirect writes", "target_attributes": ["performance"]}
+    near = {**tied, "id": "TEST-B", "name": "Separate write paths"}
+    outside_limit = {**tied, "id": "TEST-C", "name": "Restrict write load"}
+    below_threshold = {**tied, "id": "TEST-D", "name": "Record metrics", "target_attributes": ["availability"]}
+    tactics = [tied, near, outside_limit, below_threshold, first]
     catalog_path = tmp_path / "catalog.json"
-    catalog_path.write_text(json.dumps({"source": {}, "tactics": [entry]}), encoding="utf-8")
+    catalog_path.write_text(json.dumps({"source": {}, "tactics": tactics}), encoding="utf-8")
+    scenario_text = "\n".join(
+        scenario[field] for field in ("quality_attribute", "description", "stimulus", "environment", "artifact", "response", "response_measure")
+    )
+    tied_text = "\n".join([
+        tied["name"], tied["mechanism"], *tied["target_attributes"], *tied["conditions"], *tied["limitations"],
+    ])
+    vectors = {
+        tied["name"]: [2, 0], first["name"]: [1, 0], near["name"]: [2, 1],
+        outside_limit["name"]: [1, 1], below_threshold["name"]: [0, 1], "Disponibilidad": [1, 0],
+    }
+    requests = mock_embeddings(lambda text: vectors[text.splitlines()[0]])
+    config = {"toulmin": {"semantic_top_k": 3, "semantic_min_score": 0.1}}
 
-    result = build_toulmin_input(artifacts, tmp_path, {"rag": {"enabled": False}}, catalog_path=catalog_path)
+    result = build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    catalog = result["tactic_catalog"]
+    actual = catalog["candidate_tactics_by_scenario"]
+    assert actual["S1"] == [
+        {**first, "match_type": "semantic", "score": 1.0},
+        {**tied, "match_type": "semantic", "score": 1.0},
+        {**near, "match_type": "semantic", "score": 0.8944},
+    ]
+    assert actual["S2"] == []
+    assert result["quality_scenarios"][0]["canonical_quality_attribute"] == "availability"
+    assert requests[0]["input"][0] == tied_text
+    assert requests[1]["input"] == [scenario_text]
+    assert catalog["semantic_search"] == {
+        "status": "ok", "model": "text-embedding-3-small",
+        "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(), "top_k": 3, "warnings": [],
+    }
+    assert catalog["full_summary"] == [
+        {key: tactic[key] for key in ("id", "name", "target_attributes", "mechanism")} for tactic in tactics
+    ]
 
-    assert result["tactic_catalog"]["candidate_tactics_by_scenario"] == {"S1": [entry], "S2": []}
+    config["toulmin"]["semantic_top_k"] = 8
+    result = build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    assert [tactic["id"] for tactic in result["tactic_catalog"]["candidate_tactics_by_scenario"]["S1"]] == [
+        "TEST-A", "TEST-Z", "TEST-B", "TEST-C",
+    ]
+    assert len(requests) == 3  # Only the scenario was re-embedded after changing top_k.
 
 
-def test_iso_25010_attributes_are_recognized_even_when_no_tactics_apply():
+def test_iso_25010_attributes_are_normalized_for_scenario_metadata():
     characteristics = QUALITY_MODEL["characteristics"]
     assert len(characteristics) == 9
     assert sum(len(item["subcharacteristics"]) for item in characteristics) == 40
@@ -93,19 +170,106 @@ def test_iso_25010_attributes_are_recognized_even_when_no_tactics_apply():
             for label in (attribute["id"], *attribute["aliases"]):
                 assert canonical_attribute(label) == attribute["id"]
 
+
+def test_catalog_embedding_cache_refreshes_when_the_catalog_or_model_changes(tmp_path, mock_embeddings):
+    artifacts = tmp_path / ".kataliarc"
+    artifacts.mkdir()
+    (artifacts / "context.json").write_text(json.dumps({
+        "quality_scenarios": [{"id": "S1", "description": "Hypothetical recovery", "environment": " "}],
+    }), encoding="utf-8")
+    catalog_path = tmp_path / "catalog.json"
     catalog = load_tactic_catalog()
-    assert matching_tactics({"quality_attribute": "Adecuación funcional"}, catalog) == []
-    assert matching_tactics({"quality_attribute": "Participación del usuario"}, catalog) == []
-    confidentiality = {item["id"] for item in matching_tactics({"quality_attribute": "Confidencialidad"}, catalog)}
-    assert "SEC-ENCRYPT-DATA" in confidentiality
-    assert "SEC-DETECT-DENIAL" not in confidentiality
-    maintainability = {item["id"] for item in matching_tactics({"quality_attribute": "Mantenibilidad"}, catalog)}
-    assert {"MOD-SPLIT-MODULE", "TEST-RECORD-REPLAY"} <= maintainability
-    safety = {item["id"] for item in matching_tactics({"quality_attribute": "Seguridad funcional"}, catalog)}
-    assert "SAFE-INTERLOCK" in safety
-    assert "SEC-AUTHENTICATE" not in safety
-    consistency = {item["id"] for item in matching_tactics({"quality_attribute": "Consistencia"}, catalog)}
-    assert "AVAIL-TRANSACTIONS" in consistency
+    catalog["tactics"] = catalog["tactics"][:2]
+    contents = json.dumps(catalog)
+    catalog_path.write_text(contents, encoding="utf-8")
+    requests = mock_embeddings(lambda text: [1, 0])
+    config = {"toulmin": {"embedding_model": "text-embedding-3-small"}}
+    cache_path = artifacts / "cache" / "catalog-embeddings.json"
+
+    build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    assert requests[1]["input"] == ["Hypothetical recovery"]
+    assert len(requests) == 2
+    build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    assert len(requests) == 3
+    assert requests[2] == requests[1]
+
+    config["toulmin"]["embedding_model"] = "text-embedding-3-large"
+    build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    assert len(requests) == 5
+    assert [request["model"] for request in requests[3:5]] == ["text-embedding-3-large"] * 2
+
+    catalog_path.write_text(contents + "\n", encoding="utf-8")
+    build_toulmin_input(artifacts, tmp_path, config, catalog_path=catalog_path)
+    assert len(requests) == 7
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    assert cache["model"] == "text-embedding-3-large"
+    assert cache["catalog_sha256"] == hashlib.sha256(catalog_path.read_bytes()).hexdigest()
+    assert len(cache["embeddings"]) == len(catalog["tactics"])
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_semantic_catalog_skips_without_a_key_or_when_rag_is_disabled(tmp_path, monkeypatch, enabled):
+    artifacts = tmp_path / ".kataliarc"
+    artifacts.mkdir()
+    (artifacts / "context.json").write_text(json.dumps({
+        "quality_scenarios": [{"id": "S1", "quality_attribute": "availability", "description": "Hypothetical recovery"}],
+    }), encoding="utf-8")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    if not enabled:
+        monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("Embeddings must be skipped"))
+
+    catalog = build_toulmin_input(artifacts, tmp_path, {"rag": {"enabled": enabled}})["tactic_catalog"]
+    assert catalog["candidate_tactics_by_scenario"] == {"S1": []}
+    assert len(catalog["full_summary"]) == len(load_tactic_catalog()["tactics"])
+    assert catalog["semantic_search"]["status"] == "skipped"
+    assert ("OPENAI_API_KEY" if enabled else "--no-rag") in catalog["semantic_search"]["warnings"][0]
+    assert catalog["semantic_search"]["top_k"] == 8
+
+
+def test_semantic_api_failure_preserves_full_catalog_and_adr_retrieval(tmp_path, monkeypatch):
+    artifacts = tmp_path / ".kataliarc"
+    artifacts.mkdir()
+    (artifacts / "context.json").write_text(json.dumps({
+        "quality_scenarios": [{"id": "S1", "quality_attribute": "availability", "description": "Hypothetical recovery"}],
+    }), encoding="utf-8")
+
+    def open_request(request, *, timeout):
+        raise HTTPError(request.full_url, 429, "private API detail", None, None)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-embeddings-key")
+    monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: OpenAIEmbedder(key, opener=open_request))
+    result = build_toulmin_input(
+        artifacts, tmp_path, {"rag": {"enabled": True, "vector_store_id": "vs-test"}}, retriever=FakeRetriever(),
+    )
+    catalog = result["tactic_catalog"]
+    assert catalog["candidate_tactics_by_scenario"] == {"S1": []}
+    assert len(catalog["full_summary"]) == len(load_tactic_catalog()["tactics"])
+    assert catalog["semantic_search"]["status"] == "error"
+    assert catalog["semantic_search"]["warnings"] == ["OpenAI embeddings request failed (HTTP 429)."]
+    assert result["rag"]["status"] == "retrieved"
+    assert [(query["scenario_id"], query["tactic_id"]) for query in result["rag"]["queries"]] == [("S1", None)]
+
+
+def test_tactics_schema_accepts_legacy_records_and_checks_candidate_origin():
+    path = Path(cli.__file__).parent / "resources" / "schemas" / "tactics.schema.json"
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    legacy = {"id": "T-01", "name": "Hypothetical tactic"}
+    valid_tactics = [
+        legacy,
+        {**legacy, "candidate_origin": {"match_type": "semantic", "score": 0.8765}},
+        {**legacy, "candidate_origin": {"match_type": "agent", "score": None, "justification": "The mechanism reduces recovery time."}},
+        {**legacy, "candidate_origin": {"match_type": "derived", "justification": "The concurrent writes need a new mechanism."}},
+    ]
+    assert validator.is_valid({**cli.FILES["tactics.json"], "tactics": valid_tactics})
+    for origin in (
+        None, {"match_type": "attribute"}, {"match_type": "semantic"},
+        {"match_type": "semantic", "score": None}, {"match_type": "agent", "score": 0.5},
+        {"match_type": "derived", "score": None, "justification": "   "},
+    ):
+        assert not validator.is_valid({**cli.FILES["tactics.json"], "tactics": [{**legacy, "candidate_origin": origin}]})
 
 
 def test_bass_catalog_covers_tactic_figures_and_resolves_attributes():
@@ -124,7 +288,7 @@ def test_bass_catalog_covers_tactic_figures_and_resolves_attributes():
     }
 
 
-def test_toulmin_searches_scenarios_without_catalog_tactics_before_tactic_queries(tmp_path):
+def test_toulmin_searches_scenarios_without_catalog_tactics_before_tactic_queries(tmp_path, mock_embeddings):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir()
     (artifacts / "context.json").write_text(json.dumps({
@@ -133,11 +297,15 @@ def test_toulmin_searches_scenarios_without_catalog_tactics_before_tactic_querie
             {"id": "S2", "quality_attribute": "Adecuación funcional", "description": "Cover a required task"},
         ],
     }), encoding="utf-8")
+    mock_embeddings(lambda text: [0, 1] if text.startswith("Adecuación funcional\n") else [1, 0])
 
     result = build_toulmin_input(
         artifacts,
         tmp_path,
-        {"rag": {"enabled": True, "vector_store_id": "vs-test", "max_queries": 2}},
+        {
+            "rag": {"enabled": True, "vector_store_id": "vs-test", "max_queries": 2},
+            "toulmin": {"semantic_min_score": 0.5},
+        },
         retriever=FakeRetriever(),
     )
 
@@ -221,21 +389,33 @@ def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_que
     assert all(fragment in model_step for fragment in (
         "ExpertHeuristic (HEU-NN)", '"Model knowledge with no citable source"', '"inferencia/hipótesis"', no_restate,
     ))
-    assert explicit_step.index("tactic_catalog.candidate_tactics_by_scenario") < explicit_step.index("rag.results")
+    assert (
+        explicit_step.index("tactic_catalog.candidate_tactics_by_scenario")
+        < explicit_step.index("tactic_catalog.full_summary")
+        < explicit_step.index("rag.results")
+    )
+    assert "Candidate selection" in explicit_step
     assert all(fragment in design_step for fragment in (
-        "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs",
+        "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs", "candidate_origin", "semantic", "agent", "derived",
     ))
 
 
-def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_path, monkeypatch):
+def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_path, monkeypatch, mock_embeddings):
     project = tmp_path / "kataliarc-project"
     repo = tmp_path / "service"
     project.mkdir()
     repo.mkdir()
     monkeypatch.chdir(project)
     cli.init("codex", language="en")
+    artifacts = project / ".kataliarc"
+    context_path = artifacts / "context.json"
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    context["quality_scenarios"] = [{"id": "S1", "quality_attribute": "availability", "description": "Hypothetical recovery"}]
+    context_path.write_text(json.dumps(context), encoding="utf-8")
     (repo / "README.md").write_text("Service architecture overview", encoding="utf-8")
     (repo / "main.py").write_text("class Service:\n    pass\n", encoding="utf-8")
+    monkeypatch.delenv("OPENAI_VECTOR_STORE_ID", raising=False)
+    requests = mock_embeddings(lambda text: [1, 0])
     calls = []
 
     class ProviderResult:
@@ -244,19 +424,31 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
 
     class Provider:
         def run(self, agent, prompt, cwd):
-            calls.append((agent, prompt, cwd))
+            package = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
+            calls.append((agent, prompt, cwd, package))
             return ProviderResult()
 
     monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("design", True, repository=repo, rag_enabled=False) == 0
+    assert cli.run_stage("design", True, repository=repo, ask_user=False) == 0
     assert calls and "toulmin-input.json" in calls[0][1]
     assert calls[0][1].startswith("Delegate the phase below to the `toulmin` subagent")
     assert calls[0][2] == project
-    package = json.loads((project / ".kataliarc/toulmin-input.json").read_text())
+    catalog = calls[0][3]["tactic_catalog"]
+    assert catalog["semantic_search"]["status"] == "ok"
+    assert len(catalog["candidate_tactics_by_scenario"]["S1"]) == 8
+    assert all(candidate["match_type"] == "semantic" for candidate in catalog["candidate_tactics_by_scenario"]["S1"])
+    embeddings_request_count = len(requests)
+
+    assert cli.run_stage("design", True, repository=repo, rag_enabled=False, ask_user=False) == 0
+    package = calls[1][3]
     assert package["rag"]["status"] == "disabled"
+    assert package["tactic_catalog"]["semantic_search"]["status"] == "skipped"
+    assert "--no-rag" in package["tactic_catalog"]["semantic_search"]["warnings"][0]
+    assert package["tactic_catalog"]["candidate_tactics_by_scenario"] == {"S1": []}
+    assert len(requests) == embeddings_request_count
     assert package["repository"]["repository_path"] == str(repo.resolve())
     assert cli.run_stage("evaluate", False) == 0
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkeypatch):
@@ -276,8 +468,10 @@ def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkey
     }]
     path.write_text(json.dumps(context), encoding="utf-8")
     with monkeypatch.context() as blocked_run:
+        blocked_run.setenv("OPENAI_API_KEY", "unused-test-key")
+        blocked_run.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("A fully blocked design skips embeddings"))
         blocked_run.setattr(cli, "AgentProvider", lambda: pytest.fail("A fully blocked design should not start a provider"))
-        assert cli.run_stage("design", True, rag_enabled=False) == 0
+        assert cli.run_stage("design", True) == 0
 
     data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
     scenario = data["quality_scenarios"][0]
