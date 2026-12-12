@@ -230,6 +230,134 @@ def test_agent_missing(tmp_path, monkeypatch):
     assert cli.run_stage("design", True) == 2
 
 
+def _prepare_design_project(tmp_path, monkeypatch, language="en"):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex", tmp_path, language=language, no_banner=True, no_music=True) == 0
+    artifacts = tmp_path / ".kataliarc"
+    context_path = artifacts / "context.json"
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    context["business_requirements"] = [{
+        "id": "BR-01",
+        "description": "Hypothetical compliance requirement",
+        "critical": True,
+        "evidence_status": "desconocida",
+    }]
+    context["quality_scenarios"] = [
+        {"id": "QS-01", "quality_attribute": "availability", "description": "Hypothetical order recovery"},
+        {"id": "QS-02", "quality_attribute": "security", "description": "Hypothetical blocked audit", "source_refs": ["BR-01"]},
+        {
+            "id": "QS-03", "quality_attribute": "performance", "description": "Hypothetical checkout latency",
+            "missing_information": ["Confirm expected traffic"],
+        },
+    ]
+    context_path.write_text(json.dumps(context), encoding="utf-8")
+    return artifacts
+
+
+def _run_design_cli(monkeypatch, artifacts, *flags):
+    inputs_at_launch = []
+
+    def run(self, agent, prompt, cwd):
+        path = artifacts / "toulmin-input.json"
+        inputs_at_launch.append(json.loads(path.read_text(encoding="utf-8")))
+        return AgentResult(0)
+
+    monkeypatch.setattr(AgentProvider, "run", run)
+    monkeypatch.setattr(sys, "argv", ["kataliarc", "toulmin", "design", "--no-rag", *flags])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 0
+    [package] = inputs_at_launch
+    return package["tacit_elicitation"]
+
+
+@pytest.mark.parametrize(("language", "questions"), [
+    ("en", [
+        "1. Have you encountered a similar scenario? Where and in what context?",
+        "2. How did you solve it?",
+        "3. What outcome did you observe?",
+    ]),
+    ("es", [
+        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto?",
+        "2. ¿Cómo lo resolviste?",
+        "3. ¿Qué resultado observaste?",
+    ]),
+])
+def test_design_cli_records_complete_answers_and_discards_partial_answers(tmp_path, monkeypatch, capsys, language, questions):
+    artifacts = _prepare_design_project(tmp_path, monkeypatch, language)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    prompts = []
+    answers = iter([
+        "Hypothetical order service with two regions",
+        "Routed traffic to the standby region",
+        "Recovered in 30 seconds",
+        "Hypothetical checkout service",
+        "   ",
+        "Latency decreased",
+    ])
+
+    def answer(prompt):
+        prompts.append(prompt.rstrip())
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert _run_design_cli(monkeypatch, artifacts) == [
+        {
+            "scenario_id": "QS-01",
+            "status": "elicited",
+            "reason": "answered",
+            "project_context": "Hypothetical order service with two regions",
+            "solution": "Routed traffic to the standby region",
+            "observed_outcome": "Recovered in 30 seconds",
+            "provenance": "user answer during kataliarc toulmin design",
+            "evidence_status": "inferencia/hipótesis",
+        },
+        {"scenario_id": "QS-03", "status": "not_elicited", "reason": "incomplete"},
+    ]
+    assert prompts == questions * 2
+    output = capsys.readouterr().out
+    assert "QS-01 — availability\nHypothetical order recovery" in output
+    assert "QS-03 — performance\nHypothetical checkout latency" in output
+    assert "Hypothetical blocked audit" not in output
+
+
+@pytest.mark.parametrize(("stdin_is_tty", "stdout_is_tty", "flags"), [
+    (True, True, ["--no-ask"]),
+    (False, True, []),
+    (True, False, []),
+])
+def test_design_cli_skips_elicitation(tmp_path, monkeypatch, stdin_is_tty, stdout_is_tty, flags):
+    artifacts = _prepare_design_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: stdin_is_tty)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: stdout_is_tty)
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail(f"Unexpected question: {prompt}"))
+
+    assert _run_design_cli(monkeypatch, artifacts, *flags) == [
+        {"scenario_id": "QS-01", "status": "not_elicited", "reason": "not_asked"},
+        {"scenario_id": "QS-03", "status": "not_elicited", "reason": "not_asked"},
+    ]
+
+
+def test_design_cli_stops_asking_after_eof(tmp_path, monkeypatch):
+    artifacts = _prepare_design_project(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    answers = iter(["Hypothetical prior case", EOFError()])
+
+    def answer(prompt):
+        response = next(answers)
+        if isinstance(response, EOFError):
+            raise response
+        return response
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert _run_design_cli(monkeypatch, artifacts) == [
+        {"scenario_id": "QS-01", "status": "not_elicited", "reason": "incomplete"},
+        {"scenario_id": "QS-03", "status": "not_elicited", "reason": "not_asked"},
+    ]
+
+
 @pytest.mark.parametrize("provider", ["codex", "gemini"])
 def test_elicitation_routes_to_pohl_subagent_only_in_codex(tmp_path, monkeypatch, provider):
     assert cli.init(provider, tmp_path, language="en") == 0

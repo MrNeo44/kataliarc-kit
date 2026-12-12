@@ -22,7 +22,7 @@ from .models import (
     requires_indeterminate_recommendation,
     source_records,
 )
-from .toulmin import build_design_prompt, build_toulmin_input, write_managed_json
+from .toulmin import TACIT_USER_PROVENANCE, build_design_prompt, build_toulmin_input, write_managed_json
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
     approval_history as get_approval_history,
@@ -576,7 +576,61 @@ def _finalize_walton_evaluation() -> int:
     return 0
 
 
-def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None, rag_enabled: bool = True, provider_override: Optional[str] = None) -> int:
+_TACIT_QUESTIONS = {
+    "es": (
+        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto?",
+        "2. ¿Cómo lo resolviste?",
+        "3. ¿Qué resultado observaste?",
+    ),
+    "en": (
+        "1. Have you encountered a similar scenario? Where and in what context?",
+        "2. How did you solve it?",
+        "3. What outcome did you observe?",
+    ),
+}
+
+
+def _elicit_tacit_knowledge(scenarios: list[dict], language: str, *, ask_user: bool) -> list[dict]:
+    interactive = ask_user and sys.stdin.isatty() and sys.stdout.isatty()
+    questions = _TACIT_QUESTIONS["en" if language == "en" else "es"]
+    elicitation = []
+    for scenario in scenarios:
+        if scenario["scenario_readiness"] == "blocked":
+            continue
+        scenario_id = scenario["id"]
+        record = {"scenario_id": scenario_id, "status": "not_elicited", "reason": "not_asked"}
+        if interactive:
+            print(f"\n{scenario_id} — {scenario.get('quality_attribute') or ''}")
+            print(scenario.get("description") or "")
+            record["reason"] = "incomplete"
+            try:
+                project_context, solution, observed_outcome = [input(f"{question} ").strip() for question in questions]
+            except EOFError:
+                interactive = False
+            else:
+                if project_context and solution and observed_outcome:
+                    record.update(
+                        status="elicited",
+                        reason="answered",
+                        project_context=project_context,
+                        solution=solution,
+                        observed_outcome=observed_outcome,
+                        provenance=TACIT_USER_PROVENANCE,
+                        evidence_status="inferencia/hipótesis",
+                    )
+        elicitation.append(record)
+    return elicitation
+
+
+def run_stage(
+    stage: str,
+    with_agent: bool,
+    *,
+    repository: Optional[Path] = None,
+    rag_enabled: bool = True,
+    provider_override: Optional[str] = None,
+    ask_user: bool = True,
+) -> int:
     if not DATA.exists():
         print("No existe .kataliarc/. Ejecuta kataliarc init --agent codex.", file=sys.stderr)
         return 2
@@ -637,6 +691,9 @@ def run_stage(stage: str, with_agent: bool, *, repository: Optional[Path] = None
                         raise ValueError(f"Refusing to replace user-managed artifact: {input_path}")
                     # Older versions left the standalone snapshot unmarked.
                     previous_repository = previous_input.get("repository")
+                input_data["tacit_elicitation"] = _elicit_tacit_knowledge(
+                    input_data["quality_scenarios"], language, ask_user=ask_user,
+                )
                 write_managed_json(analysis_path, input_data["repository"], previous_content=previous_repository)
                 write_managed_json(input_path, input_data)
             except (OSError, ValueError) as exc:
@@ -1127,6 +1184,7 @@ def build_parser() -> argparse.ArgumentParser:
             if action == "design":
                 action_parser.add_argument("--repo", type=Path, help="Target repository for read-only analysis (default: current directory)")
                 action_parser.add_argument("--no-rag", action="store_true", help="Run Toulmin without searching the vector store")
+                action_parser.add_argument("--no-ask", action="store_true", help="Run Toulmin without asking about prior project experience")
             if action == "evaluate":
                 action_parser.add_argument("--finalize", action="store_true", help="Valida las valoraciones y calcula las acciones sin invocar un agente")
     help_parser = subs.add_parser("help", help="Muestra los comandos disponibles")
@@ -1175,7 +1233,10 @@ def main() -> None:
             if getattr(args, "finalize", False):
                 result = _finalize_walton_evaluation()
             else:
-                result = run_stage(stage, True, repository=getattr(args, "repo", None), rag_enabled=not getattr(args, "no_rag", False))
+                result = run_stage(
+                    stage, True, repository=getattr(args, "repo", None),
+                    rag_enabled=not getattr(args, "no_rag", False), ask_user=not getattr(args, "no_ask", False),
+                )
         else:
             result = 2
     raise SystemExit(result)
