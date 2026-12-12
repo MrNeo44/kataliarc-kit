@@ -7,7 +7,7 @@
           "type": "object",
           "required": ["match_type"],
           "properties": {
-            "match_type": {"enum": ["semantic", "agent", "derived"]},
+            "match_type": {"enum": ["semantic", "derived"]},
             "score": {"type": ["number", "null"]},
             "justification": {"type": "string"}
           },
