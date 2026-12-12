@@ -43,7 +43,7 @@ This document describes the process flow shared by the methodological skills. Se
 
 ## Toulmin design sequence
 
-1. Consult relevant architectural knowledge (T1). For each scenario, ask the user about prior experience, their solution, and the observed outcome before showing a proposal. Then state relevant model knowledge and record the user's account as `ProjectExperience` and the agent's contribution as `ExpertHeuristic`. Consult explicit sources, including catalog tactics and accepted historical ADRs. When no user can answer, record that tacit knowledge was not elicited and proceed with the explicit sources.
+1. Consult relevant architectural knowledge (T1). For each scenario, ask the user about prior experience, their solution, and the observed outcome before showing a proposal. Then state relevant model knowledge and record the user's account as `ProjectExperience` and the agent's contribution as `ExpertHeuristic`. Consult explicit sources, including catalog tactics and accepted historical ADRs. When the user leaves any of the three questions unanswered, or no user can answer, record that tacit knowledge was not elicited and proceed with the explicit sources.
 2. Propose tactics (T2), from the catalog or derived from ADRs and elicited experience, and explain their mechanisms and interactions. Express every proposed design decision as a tactic.
 3. Assemble coherent alternatives (T3) for the scenarios and constraints.
 4. Construct arguments (T4) with claims, grounds, warrants, backing, qualifiers, and rebuttals. Hand the alternatives and arguments to Walton.
