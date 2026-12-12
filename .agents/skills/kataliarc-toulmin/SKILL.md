@@ -14,8 +14,8 @@ Own architectural synthesis: use the confirmed problem and quality scenarios to 
 Read `.kataliarc/metamodel/process.md` and consult `.kataliarc/metamodel/process.mmd` for Toulmin's stage and handoff. Use `.kataliarc/metamodel/domain.json` as the domain model and `.kataliarc/metamodel/domain.mmd` as its relationship overview. Work from the problem, context, constraints, and scenarios elicited by Pohl. Consult applicable architectural knowledge, then propose `ArchitecturalTactic` records and use `ArchitecturalPattern` to organize them. Explain `PatternTacticInteraction` and `TacticInteraction`, assemble `ArchitecturalAlternative`, and record `ArchitecturalArgument`. Do not silently change scenario definitions or client-confirmed priorities; return material gaps to Pohl.
 
 - An `ArchitecturalTactic` records a design decision that influences a quality attribute. Its `mechanism` explains how that decision is realized for the scenario under the stated conditions. Different mechanisms can realize the same tactic, such as using row locking or a conditional update within a transaction for an exclusive reservation. In KatalIArc, every design decision that Toulmin proposes is expressed as a tactic. A choice that does not change a quality-attribute response belongs in a tactic's mechanism, in a constraint, or in contextual evidence.
-- An `ArchitecturalPattern` describes a reusable high-level structure of components and connectors that bundles tactics. Use a pattern to organize the tactics of an alternative; justify the decisions through the tactics it bundles.
-- An `ArchitecturalAlternative` uses one or more tactics and may assemble zero or more patterns. Alternatives can share a pattern and vary the mechanism that realizes a tactic. An `ArchitecturalDecision` records the selection or disposition of an alternative.
+- An `ArchitecturalPattern` describes a reusable high-level structure of components and connectors that bundles tactics. An alternative may use zero or more patterns; justify decisions through the tactics.
+- An `ArchitecturalAlternative` uses one or more tactics. Alternatives can share a pattern and vary the mechanism that realizes a tactic. An `ArchitecturalDecision` records the selection or disposition of an alternative.
 
 ## Inputs and outputs
 
@@ -27,20 +27,20 @@ Read `.kataliarc/metamodel/process.md` and consult `.kataliarc/metamodel/process
 
 Tacit architectural knowledge develops through experience and expertise before it is recorded. Stating that knowledge makes it explicit.
 
-Give each `ExpertHeuristic` a stable ID in `.kataliarc/tactics.md` under its scenario and cite that ID in the argument's `source_refs`.
+Give each `ProjectExperience` (EXP-NN) and `ExpertHeuristic` (HEU-NN) a stable ID in `.kataliarc/tactics.md` under its scenario and cite that ID in the argument's `source_refs`.
 
 1. For each scenario in scope, ask the user (an engineer or architect) whether they have encountered a similar scenario, how they solved it, and what outcome they observed. Ask before sharing an agent proposal.
 2. After the user answers, state the relevant knowledge you recall from model training.
-3. Record the user's account as an `ExpertHeuristic` with their statement as `provenance`. Retain the conditions, solution, and any observed outcome. Set `evidence_status` to `inferencia/hipótesis` unless the user cites supporting documentation or a measured outcome. Record what that source supports and under which conditions. Applicability to the current scenario remains a hypothesis.
+3. Record the user's account as a `ProjectExperience`: the similar scenario and its context in `project_context`, how they solved it in `solution`, and what they observed in `observed_outcome`. Set `provenance` to their statement. Set `evidence_status` to `inferencia/hipótesis` unless the user cites supporting documentation or a measured outcome. Applicability to the current scenario remains a hypothesis. If the user also states a general rule, record it as a separate `ExpertHeuristic` with the user as `provenance`.
 4. Record the agent's contribution as an `ExpertHeuristic` with `provenance` set to `Model knowledge with no citable source` and `evidence_status` set to `inferencia/hipótesis`. If the contribution restates a catalog tactic or an ADR, cite the original and count its evidence once.
 
 When delegated, route the questions through the coordinating session and wait for the answer before showing proposals. If no user can answer, record that tacit knowledge was not elicited for the scenario and continue with the explicit sources.
 
-Use all sources as evidence for design decisions. Apply the disagreement rules below through `backing`, `qualifier`, and `rebuttal`. Put incompatible proposals into separate alternatives only when the datum needed to choose between them is missing. Give a report of an observed outcome more weight than an opinion. Judge its relevance by the conditions, regardless of seniority.
+Use all sources as evidence for design decisions. Apply the disagreement rules below through `backing`, `qualifier`, and `rebuttal`. Put incompatible proposals into separate alternatives only when the datum needed to choose between them is missing. Give a report of an observed outcome more weight than an opinion. A `ProjectExperience` with an observed outcome carries more weight than an `ExpertHeuristic`. Judge relevance by the conditions, regardless of seniority.
 
 ## Relate the catalog to historical experience
 
-Catalog tactics codify application-generic design knowledge. Accepted historical ADRs codify application-specific decisions and record the architects' experience in their original systems. Compare these explicit sources and any elicited heuristics against the same quality scenario, response measure, and constraints. Use the catalog to ground candidate design decisions. In an ADR, identify the decision, its conditions, and any observed outcome. Distinguish observations from expected consequences and expert judgment.
+Catalog tactics codify application-generic design knowledge. Accepted historical ADRs codify application-specific decisions and record the architects' experience in their original systems. Compare these explicit sources, reported project experiences, and expert heuristics against the same quality scenario, response measure, and constraints. Use the catalog to ground candidate design decisions. In an ADR, identify the decision, its conditions, and any observed outcome. Distinguish observations from expected consequences and expert judgment.
 
 An attribute can have an empty catalog candidate list. In that case, consider scenario-based historical evidence or justify a derived candidate for the scenario. Use the ISO/IEC 25010:2023 vocabulary in `.kataliarc/metamodel/iso-25010-2023.json` for standard attributes and preserve project-specific attributes.
 

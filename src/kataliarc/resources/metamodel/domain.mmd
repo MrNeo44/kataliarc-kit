@@ -145,7 +145,9 @@ classDiagram
   class ProjectExperience {
     +string id
     +string project_context
+    +string solution
     +string observed_outcome
+    +string provenance
     +string source_ref
     +evidence_status evidence_status
   }
@@ -353,4 +355,5 @@ classDiagram
 
   note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
-  note for ProjectExperience "Experience from a prior project and its observed outcome, as reported by a person during elicitation; once recorded as an ADR it is explicit knowledge."
+  note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."
+  note for ProjectExperience "A prior project case reported by the user during elicitation: its context, the solution applied, and the observed outcome. Once recorded as an ADR it is explicit knowledge."
