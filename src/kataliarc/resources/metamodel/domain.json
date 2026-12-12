@@ -192,13 +192,13 @@
       }
     },
     "ExplicitArchitecturalKnowledge": {
-      "description": "Recorded knowledge such as styles, tactics, patterns, or documented project experience.",
+      "description": "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects.",
       "attributes": {
         "kind": "string"
       }
     },
     "TacitArchitecturalKnowledge": {
-      "description": "Experience-based knowledge such as expert heuristics or practitioner judgment; treat as a hypothesis until supported.",
+      "description": "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported.",
       "attributes": {
         "kind": "string",
         "provenance": "string"
@@ -254,7 +254,7 @@
       }
     },
     "ProjectExperience": {
-      "description": "A recorded experience from a prior project and its observed outcome.",
+      "description": "Experience from a prior project and its observed outcome, as reported by a person during elicitation; once recorded as an ADR it is explicit knowledge.",
       "attributes": {
         "id": "string",
         "project_context": "string",
