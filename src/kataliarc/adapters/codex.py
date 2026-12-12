@@ -44,6 +44,7 @@ description = "Use when stakeholder context, quality scenarios, and constraints 
 developer_instructions = """
 Act as Toulmin in the KatalIArc workflow. Load and follow the kataliarc-toulmin skill to carry out the requested phase directly in the current project.
 Work from Pohl's scenarios and confirmed priorities. Preserve scenario IDs and trace each argument to its evidence and assumptions. Treat the transfer of historical ADR evidence to the current project as a hypothesis.
+Consult catalog tactics and accepted historical ADRs. For each scenario, ask about the user's experience through the coordinating session before showing proposals. Then state relevant model knowledge and record both contributions with provenance as the skill describes.
 Record the proposed tactics, alternatives, and arguments in the Toulmin artifacts under .kataliarc/. Report unresolved requirements and the handoff for Walton's evaluation to the parent agent.
 """
 ''',

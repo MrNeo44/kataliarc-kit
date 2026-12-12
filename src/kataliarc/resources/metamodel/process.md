@@ -17,7 +17,7 @@ This document describes the process flow shared by the methodological skills. Se
 |---|---|---|---|
 | Elicit and frame | Pohl | Gather `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint`; identify `ArchitecturalProblem`, `ArchitecturalDriver`, `QualityAttribute`, and measurable `QualityScenario`; mark unknowns and assumptions. | Update `.kataliarc/context.json` and `.kataliarc/context.md` and group scenario IDs in `.kataliarc/utility-tree.json`. Review the available sources and ask about gaps that still need stakeholder input. Hand scenarios and constraints to Toulmin when enough information is available. |
 | Confirm priorities | Pohl with client representative | Organize scenarios by quality attribute using `UtilityTreeBranch`; obtain confirmation for importance/difficulty priorities. | Store scenario details and priority in `context.json`; store only IDs and attribute names in `utility-tree.json`; then hand confirmed scenarios to Toulmin. |
-| Design and argue | Toulmin | Consult applicable `ArchitecturalKnowledge`; propose `ArchitecturalTactic` and `ArchitecturalPattern`; explain `PatternTacticInteraction` and `TacticInteraction`; assemble `ArchitecturalAlternative`; construct `ArchitecturalArgument`. | Produce tactics, alternatives, and arguments; hand them to Walton. Historical knowledge informs but does not establish current applicability. |
+| Design and argue | Toulmin | Consult explicit `ArchitecturalKnowledge` from catalog tactics and accepted historical ADRs. Elicit tacit knowledge from the user first, then state relevant model knowledge. Propose `ArchitecturalTactic` and `ArchitecturalPattern`, explain `PatternTacticInteraction` and `TacticInteraction`, assemble `ArchitecturalAlternative`, and construct `ArchitecturalArgument`. | Produce tactics, alternatives, and arguments; hand them to Walton. Historical knowledge informs but does not establish current applicability. |
 | Evaluate | Walton | Judge each complete alternative with C1–C6 against each in-scope scenario. Record evidence, assumptions, critical questions, and supported ATAM-inspired findings. | Write `.kataliarc/evaluation.json` and `.kataliarc/evaluation.md`. The CLI validates coverage and applies R1–R4 per alternative. Only `MODIFICAR` triggers a bounded Toulmin refinement. |
 | Critically review | Walton | Apply the rubric's Walton schemes. Record evidence, objections, and their status. Revise affected judgments and dependencies with evidence and retain past judgments. | Refresh the evaluation and `.kataliarc/review.json` / `review.md`. The CLI recalculates R1–R4. Keep unresolved claims and human approval explicit. |
 | Refine | Toulmin, requested by Walton | Revise only requested tactics, combinations, arguments, or evidence. Toulmin retains ownership of tactic selection and argument construction. | Bounded by `config.json` → `walton.max_iterations` (default 3, maximum 5); each cycle preserves prior assessment summaries and artifact-level observations. Exhausted requests remain unresolved. No automatic alternative acceptance. |
@@ -40,6 +40,13 @@ This document describes the process flow shared by the methodological skills. Se
 7. Ask the client representative to confirm scenario priorities. Until confirmed, leave priority pending/unknown. Keep mandatory constraints separate from priority.
 8. Group scenario IDs by quality attribute in the utility tree. The scenario definition and priority remain canonical in `context.json`; do not duplicate them in the tree.
 9. Hand the problem, context, constraints, and confirmed or explicitly pending scenarios to Toulmin. Do not propose tactics or alternatives as part of Pohl's role.
+
+## Toulmin design sequence
+
+1. Consult relevant architectural knowledge (T1). For each scenario, ask the user about prior experience, their solution, and the observed outcome before showing a proposal. Then state relevant model knowledge and record both contributions as `ExpertHeuristic` evidence. Consult explicit sources, including catalog tactics and accepted historical ADRs. When no user can answer, record that tacit knowledge was not elicited and proceed with the explicit sources.
+2. Propose tactics and patterns (T2) and explain their mechanisms and interactions.
+3. Assemble coherent alternatives (T3) for the scenarios and constraints.
+4. Construct arguments (T4) with claims, grounds, warrants, backing, qualifiers, and rebuttals. Hand the alternatives and arguments to Walton.
 
 ## Walton evaluation and follow-up
 

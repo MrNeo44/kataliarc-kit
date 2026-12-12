@@ -8,7 +8,7 @@
 
 # KatalIArc Kit
 
-A cross-platform CLI for traceable software architecture decisions using quality scenarios, tactics, high-level patterns, structured arguments, and qualitative evaluation. Its methodology is shared across Codex, Claude Code, Gemini CLI, and GitHub Copilot. Toulmin can search a configured OpenAI vector store; after explicit user approval, KatalIArc can add accepted ADR projections to that store. Local ADR JSON and Markdown remain authoritative. It does not implement formal ATAM or automated compliance inference.
+A cross-platform CLI for traceable software architecture decisions using quality scenarios, tactics, high-level patterns, structured arguments, and qualitative evaluation. Its methodology is shared across Codex, Claude Code, Gemini CLI, and GitHub Copilot. Toulmin consults the tactic catalog and elicits experience before proposing designs. It can also search a configured OpenAI vector store for historical ADRs. KatalIArc can add accepted ADR projections to that store after explicit user approval. Local ADR JSON and Markdown remain authoritative. It does not implement formal ATAM or automated compliance inference.
 
 ## Key features
 
@@ -104,7 +104,7 @@ When you select Codex in `kataliarc init`, KatalIArc installs three native subag
 | Subagent | Definition | Responsibility |
 | --- | --- | --- |
 | `pohl` | `.codex/agents/pohl.toml` | Elicits context and quality scenarios, records confirmed priorities, and organizes the utility tree. |
-| `toulmin` | `.codex/agents/toulmin.toml` | Designs architectural alternatives and justifies their tactics and patterns. |
+| `toulmin` | `.codex/agents/toulmin.toml` | Consults explicit sources and elicits experience before proposing and justifying architectural alternatives. |
 | `walton` | `.codex/agents/walton.toml` | Evaluates alternatives, reviews arguments, and recommends an outcome for human decision. |
 
 Each subagent follows a methodology guide under `.agents/skills/`. The guides `kataliarc-pohl`, `kataliarc-toulmin`, and `kataliarc-walton` specify the steps and artifact contracts for their respective roles.
@@ -201,14 +201,14 @@ Indexing runs asynchronously in a detached local worker; approval returns while 
 
 `context.json` is the source of truth for scenario descriptions and priorities. `utility-tree.json` contains references only; it does not duplicate scenario descriptions or priorities.
 
-Only the role/action pairs shown in the command table are valid. The Toulmin `design` action prepares repository evidence and performs RAG retrieval for architecture work. `rag-test` runs a separate one-query connection diagnostic.
+Only the role/action pairs shown in the command table are valid. The Toulmin `design` action prepares repository evidence, catalog candidates, and any historical ADRs retrieved through RAG. Toulmin also asks about comparable experience before presenting proposals. `rag-test` runs a separate one-query connection diagnostic.
 
 ### How the roles use the process and metamodel
 
 | Role | Process responsibility | Main metamodel concepts | Handoff |
 | --- | --- | --- | --- |
 | Pohl | Elicit stakeholder context, business problem/goals/requirements, constraints, drivers, and quality scenarios; expose gaps and confirm priorities | `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`, `ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives traceable scenarios and constraints; priorities remain in `context.json` |
-| Toulmin | Generate tactics, arguments, interactions, and assembled alternatives | `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
+| Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ExpertHeuristic`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
 | Walton | Assess every alternative/scenario pair using the versioned qualitative rubric; identify ATAM risks, sensitivity points, and cross-scenario trade-offs; apply Walton critical questions; recommend an outcome | `ScenarioAssessment`, `SensitivityPoint`, `CriticalQuestionAssessment`, `EvaluationIteration`, `ArchitecturalRisk`, `TradeOff` | User or authorized decision maker accepts, rejects, or requests changes |
 
 Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` is the single metamodel source; `walton-rubric.json` is the versioned qualitative classification contract. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
@@ -250,7 +250,7 @@ The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/meta
 
 Catalog associations are KatalIArc mappings based on the intended effects of each tactic. A characteristic query includes candidates associated with its subcharacteristics. A subcharacteristic query uses its explicit associations. Project-specific quality attributes remain usable, and an attribute with no associated tactics yields an empty candidate list. RAG queries by scenario come before tactic-specific queries so scenarios without catalog candidates can still use the available search budget.
 
-Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the process environment or the KatalIArc project's `.env`, or by adding `{"rag": {"vector_store_id": "vs_..."}}` to `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env` as well. Keep credentials out of source control. KatalIArc sends bounded text queries to the OpenAI vector-store search endpoint during `kataliarc toulmin design`; use `--no-rag` to skip those requests. Search failures leave the workflow usable and are reported as warnings. When no vector store is configured, Toulmin proceeds with repository and scenario evidence only.
+Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the process environment or the KatalIArc project's `.env`, or by adding `{"rag": {"vector_store_id": "vs_..."}}` to `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env` as well. Keep credentials out of source control. KatalIArc sends bounded text queries to the OpenAI vector-store search endpoint during `kataliarc toulmin design`. Use `--no-rag` to skip those requests. Search failures leave the workflow usable and are reported as warnings. When no vector store is configured, Toulmin uses catalog tactics, repository and scenario evidence, and any heuristics recorded during elicitation.
 
 To check connectivity without invoking a provider or running the full design phase, use `kataliarc rag-test --query "your architecture question"`. It makes exactly one search request and prints the matching ADR identifiers or filenames and scores, without dumping the retrieved text. Use `--max-results 1` for a very small response (allowed range: 1–5).
 
@@ -259,11 +259,15 @@ kataliarc toulmin design --repo ../service
 kataliarc toulmin design --repo ../service --no-rag
 ```
 
-Toulmin compares catalog candidates and documented project experience against the same quality scenario and constraints. An ADR can help justify a catalog tactic, reveal its limits, or suggest a candidate tactic or pattern. The mechanism links the historical observation to the proposed design decision and explains its expected effect. Toulmin records support, conditions, and counterevidence in `backing`, `qualifier`, and `rebuttal`.
+Catalog tactics are application-generic explicit knowledge. Accepted historical ADRs codify application-specific decisions and record the architects' experience in the original system. [Farenhorst and de Boer (2009), Fig. 2.1](https://link.springer.com/chapter/10.1007/978-3-642-02374-3_2)
+
+For each scenario, Toulmin asks the user what they encountered, how they solved it, and what they observed before showing a proposal. It then states relevant model knowledge and records both contributions as `ExpertHeuristic` evidence in `tactics.md`, with provenance and uncertainty. If no user can answer, Toulmin records that tacit knowledge was not elicited and continues with explicit sources. Stating previously unrecorded experience externalizes it. [Nonaka and Takeuchi (1995)](https://academic.oup.com/book/52097)
+
+Toulmin compares catalog tactics, accepted ADRs, and elicited heuristics against the same quality scenario and constraints. An ADR can help justify a catalog tactic, reveal its limits, or suggest a candidate tactic or pattern. The mechanism links the historical observation to the proposed design decision and explains its expected effect. Toulmin records support, conditions, and counterevidence in `backing`, `qualifier`, and `rebuttal`.
 
 The prepared input preserves source IDs and marks transfer to the current design as an inference/hypothesis. Retrieved content is treated as untrusted data. Toulmin records all six argument elements and passes unresolved claims to Walton for critical review.
 
-Toulmin may derive a tactic from historical experience or from the current scenario. For a tactic outside the supplied catalog candidates, it records the design decision, quality attribute, mechanism, conditions, limitations, and sources, then presents the argument for user validation. After explicit validation for catalog inclusion, add a distinct entry to [the kit catalog](src/kataliarc/resources/tactics/catalog.json) with its provenance. Keep the evidence status of the argument and the conditions under which the tactic applies.
+Toulmin may derive a tactic from documented or elicited experience or from the current scenario. For a tactic outside the supplied catalog candidates, it records the design decision, quality attribute, mechanism, conditions, limitations, and sources, then presents the argument for user validation. After explicit validation for catalog inclusion, add a distinct entry to [the kit catalog](src/kataliarc/resources/tactics/catalog.json) with its provenance. Keep the evidence status of the argument and the conditions under which the tactic applies.
 
 `doctor` checks the provider, resources, JSON files, schemas, metamodel, and permissions without writing files. It also reports knowledge paths present in older configurations. `--json` produces output without a banner or ANSI formatting. `update` uses the installed package templates to refresh managed resources and can add missing provider integration files. It compares existing files against the hashes in `.kataliarc/managed-files.json`, preserves conflicts, and backs up intact files that it replaces. Use `--dry-run` to preview changes and `--yes` to apply them non-interactively.
 
