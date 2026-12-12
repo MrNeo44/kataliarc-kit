@@ -244,7 +244,7 @@
       }
     },
     "ExpertHeuristic": {
-      "description": "An experience-based conditional recommendation, not established evidence by itself.",
+      "description": "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself.",
       "attributes": {
         "id": "string",
         "condition": "string",
@@ -254,11 +254,13 @@
       }
     },
     "ProjectExperience": {
-      "description": "Experience from a prior project and its observed outcome, as reported by a person during elicitation; once recorded as an ADR it is explicit knowledge.",
+      "description": "A prior project case reported by the user during elicitation: its context, the solution applied, and the observed outcome. Once recorded as an ADR it is explicit knowledge.",
       "attributes": {
         "id": "string",
         "project_context": "string",
+        "solution": "string",
         "observed_outcome": "string",
+        "provenance": "string",
         "source_ref": "string",
         "evidence_status": "evidence_status"
       }
