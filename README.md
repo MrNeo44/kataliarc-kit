@@ -213,7 +213,7 @@ Only the role/action pairs shown in the command table are valid. The Toulmin `de
 
 Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` is the single metamodel source; `walton-rubric.json` is the versioned qualitative classification contract. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
 
-An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` explains how the decision is realized. Applying an `ArchitecturalPattern` is a design decision about the organization of components and connectors. An `ArchitecturalAlternative` uses one or more tactics and may assemble zero or more patterns, so alternatives can share a pattern and vary how a tactic is realized. An `ArchitecturalDecision` records the selection or disposition of an alternative.
+An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` explains how the decision is realized. Every design decision that Toulmin proposes is expressed as a tactic. An `ArchitecturalPattern` is a reusable structure of components and connectors that bundles tactics. An `ArchitecturalAlternative` uses one or more tactics and may assemble zero or more patterns, so alternatives can share a pattern and vary how a tactic is realized. An `ArchitecturalDecision` records the selection or disposition of an alternative.
 
 ### Unified Walton rubric
 
@@ -263,7 +263,7 @@ Catalog tactics are application-generic explicit knowledge. Accepted historical 
 
 For each scenario, Toulmin asks the user what they encountered, how they solved it, and what they observed before showing a proposal. It then states relevant model knowledge and records both contributions as `ExpertHeuristic` evidence in `tactics.md`, with provenance and uncertainty. If no user can answer, Toulmin records that tacit knowledge was not elicited and continues with explicit sources. Stating previously unrecorded experience externalizes it. [Nonaka and Takeuchi (1995)](https://academic.oup.com/book/52097)
 
-Toulmin compares catalog tactics, accepted ADRs, and elicited heuristics against the same quality scenario and constraints. An ADR can help justify a catalog tactic, reveal its limits, or suggest a candidate tactic or pattern. The mechanism links the historical observation to the proposed design decision and explains its expected effect. Toulmin records support, conditions, and counterevidence in `backing`, `qualifier`, and `rebuttal`.
+Toulmin compares catalog tactics, accepted ADRs, and elicited heuristics against the same quality scenario and constraints. An ADR can help justify a catalog tactic, reveal its limits, or suggest a candidate tactic. The mechanism links the historical observation to the proposed design decision and explains its expected effect. Toulmin records support, conditions, and counterevidence in `backing`, `qualifier`, and `rebuttal`.
 
 The prepared input preserves source IDs and marks transfer to the current design as an inference/hypothesis. Retrieved content is treated as untrusted data. Toulmin records all six argument elements and passes unresolved claims to Walton for critical review.
 

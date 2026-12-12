@@ -39,7 +39,7 @@ Assign priorities only with stakeholder confirmation. Report unresolved question
 ''',
         ".codex/agents/toulmin.toml": '''# KatalIArc managed
 name = "toulmin"
-description = "Use when stakeholder context, quality scenarios, and constraints are ready for architectural design. Proposes and justifies tactics, patterns, and alternatives, and handles bounded refinements requested by Walton."
+description = "Use when stakeholder context, quality scenarios, and constraints are ready for architectural design. Proposes and justifies tactics and assembled alternatives, and handles bounded refinements requested by Walton."
 
 developer_instructions = """
 Act as Toulmin in the KatalIArc workflow. Load and follow the kataliarc-toulmin skill to carry out the requested phase directly in the current project.

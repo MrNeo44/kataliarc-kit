@@ -222,7 +222,7 @@
       }
     },
     "ArchitecturalTactic": {
-      "description": "A design decision that influences a quality attribute through a stated mechanism.",
+      "description": "A design decision that influences a quality attribute through a stated mechanism. Every design decision proposed by Toulmin is expressed as a tactic.",
       "attributes": {
         "id": "string",
         "name": "string",
@@ -233,7 +233,7 @@
       }
     },
     "ArchitecturalPattern": {
-      "description": "A reusable high-level structure with components and connectors.",
+      "description": "A reusable high-level structure with components and connectors that bundles tactics.",
       "attributes": {
         "id": "string",
         "name": "string",
