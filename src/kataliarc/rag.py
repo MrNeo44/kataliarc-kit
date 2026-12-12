@@ -1,4 +1,4 @@
-"""OpenAI vector-store search for Toulmin and accepted-ADR indexing operations."""
+"""OpenAI embeddings, vector-store search, and accepted-ADR indexing."""
 from __future__ import annotations
 
 import json
@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import time
-from typing import Callable
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -55,6 +55,81 @@ def load_rag_settings(config: dict, config_root: Path) -> dict:
     }
 
 
+def _openai_json_request(
+    api_key: str,
+    method: str,
+    path: str,
+    body: dict | None,
+    *,
+    operation: str,
+    timeout: float,
+    opener: Callable,
+    extra_headers: dict | None = None,
+) -> Any:
+    request = Request(
+        f"https://api.openai.com/v1{path}",
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            **(extra_headers or {}),
+        },
+        method=method,
+    )
+    try:
+        with opener(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        raise RAGError(f"{operation} failed (HTTP {exc.code}).") from None
+    except URLError as exc:
+        raise RAGError(f"{operation} could not connect ({type(exc.reason).__name__}).") from None
+    except (TimeoutError, OSError):
+        raise RAGError(f"{operation} failed due to a network or timeout error.") from None
+    except ValueError:
+        raise RAGError(f"{operation} returned an invalid response.") from None
+
+
+class OpenAIEmbedder:
+    """Embed text through the same HTTP transport used for vector-store search."""
+
+    def __init__(self, api_key: str, *, timeout: float = 25.0, opener: Callable = urlopen):
+        if not api_key:
+            raise RAGError("OPENAI_API_KEY is not configured.")
+        self._api_key = api_key
+        self.timeout = timeout
+        self.opener = opener
+
+    def embed(self, texts: list[str], *, model: str) -> list[list[float]]:
+        embeddings = []
+        # Even at 8,192 tokens per input, 32 inputs fit the API's batch token limit.
+        batch_size = 32
+        for offset in range(0, len(texts), batch_size):
+            batch = texts[offset:offset + batch_size]
+            payload = _openai_json_request(
+                self._api_key, "POST", "/embeddings",
+                {"model": model, "input": batch, "encoding_format": "float"},
+                operation="OpenAI embeddings request", timeout=self.timeout, opener=self.opener,
+            )
+            rows = payload.get("data") if isinstance(payload, dict) else None
+            invalid_response = "OpenAI embeddings request returned invalid response data."
+            if not isinstance(rows, list) or len(rows) != len(batch):
+                raise RAGError(invalid_response)
+            indexed = {}
+            for row in rows:
+                if not isinstance(row, dict):
+                    raise RAGError(invalid_response)
+                index = row.get("index")
+                vector = row.get("embedding")
+                if (
+                    type(index) is not int or not 0 <= index < len(batch)
+                    or index in indexed or not isinstance(vector, list)
+                ):
+                    raise RAGError(invalid_response)
+                indexed[index] = vector
+            embeddings.extend(indexed[index] for index in range(len(batch)))
+        return embeddings
+
+
 class OpenAIVectorStoreRetriever:
     """Search an existing vector store; this adapter never creates or updates stores."""
 
@@ -77,24 +152,11 @@ class OpenAIVectorStoreRetriever:
         )
 
     def _json_request(self, method: str, path: str, body: dict | None = None) -> dict:
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        request = Request(
-            f"https://api.openai.com/v1{path}",
-            data=data,
-            headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json", "OpenAI-Beta": "assistants=v2"},
-            method=method,
+        result = _openai_json_request(
+            self._api_key, method, path, body,
+            operation="OpenAI vector-store operation", timeout=self.timeout, opener=self.opener,
+            extra_headers={"OpenAI-Beta": "assistants=v2"},
         )
-        try:
-            with self.opener(request, timeout=self.timeout) as response:
-                result = json.loads(response.read().decode("utf-8"))
-        except HTTPError as exc:
-            raise RAGError(f"OpenAI vector-store operation failed (HTTP {exc.code}).") from None
-        except URLError as exc:
-            raise RAGError(f"OpenAI vector-store operation could not connect ({type(exc.reason).__name__}).") from None
-        except (TimeoutError, OSError):
-            raise RAGError("OpenAI vector-store operation failed due to a network or timeout error.") from None
-        except (UnicodeError, json.JSONDecodeError):
-            raise RAGError("OpenAI vector-store operation returned an invalid response.") from None
         if not isinstance(result, dict):
             raise RAGError("OpenAI vector-store operation returned an invalid response.")
         return result
@@ -210,27 +272,11 @@ class OpenAIVectorStoreRetriever:
         if not 1 <= max_results <= 50:
             raise ValueError("max_results must be between 1 and 50")
         store_id = quote(self.vector_store_id, safe="")
-        body = json.dumps({"query": query, "max_num_results": max_results}).encode("utf-8")
-        request = Request(
-            f"https://api.openai.com/v1/vector_stores/{store_id}/search",
-            data=body,
-            headers={
-                "Authorization": f"Bearer {self._api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
+        payload = _openai_json_request(
+            self._api_key, "POST", f"/vector_stores/{store_id}/search",
+            {"query": query, "max_num_results": max_results},
+            operation="OpenAI vector-store search", timeout=self.timeout, opener=self.opener,
         )
-        try:
-            with self.opener(request, timeout=self.timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except HTTPError as exc:
-            raise RAGError(f"OpenAI vector-store search failed (HTTP {exc.code}).") from None
-        except URLError as exc:
-            raise RAGError(f"OpenAI vector-store search could not connect ({type(exc.reason).__name__}).") from None
-        except (TimeoutError, OSError):
-            raise RAGError("OpenAI vector-store search failed due to a network or timeout error.") from None
-        except (UnicodeError, json.JSONDecodeError):
-            raise RAGError("OpenAI vector-store search returned an invalid response.") from None
 
         data = payload.get("data", []) if isinstance(payload, dict) else []
         results = []

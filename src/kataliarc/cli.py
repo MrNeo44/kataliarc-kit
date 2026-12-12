@@ -701,7 +701,13 @@ def run_stage(
                 return 2
             prompt = build_design_prompt(input_path, language)
             retrieval = input_data["rag"]
-            print(f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings; RAG: {retrieval['status']}.")
+            semantic_search = input_data["tactic_catalog"]["semantic_search"]
+            print(
+                f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings. "
+                f"Semantic catalog search: {semantic_search['status']}. RAG: {retrieval['status']}."
+            )
+            for warning in semantic_search["warnings"]:
+                print(f"Semantic catalog warning: {warning}", file=sys.stderr)
             for warning in retrieval["warnings"]:
                 print(f"RAG warning: {warning}", file=sys.stderr)
             for item in blocked.values():
@@ -1183,7 +1189,7 @@ def build_parser() -> argparse.ArgumentParser:
             action_parser = role_actions.add_parser(action, help=f"Invoca {role} para la fase {action}")
             if action == "design":
                 action_parser.add_argument("--repo", type=Path, help="Target repository for read-only analysis (default: current directory)")
-                action_parser.add_argument("--no-rag", action="store_true", help="Run Toulmin without searching the vector store")
+                action_parser.add_argument("--no-rag", action="store_true", help="Skip semantic catalog search and historical ADR retrieval")
                 action_parser.add_argument("--no-ask", action="store_true", help="Run Toulmin without asking about prior project experience")
             if action == "evaluate":
                 action_parser.add_argument("--finalize", action="store_true", help="Valida las valoraciones y calcula las acciones sin invocar un agente")

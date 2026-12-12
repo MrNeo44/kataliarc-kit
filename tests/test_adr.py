@@ -259,6 +259,7 @@ def test_superseded_accepted_adr_is_not_retrieved_as_current(tmp_path, monkeypat
 
 
 def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     root = initialize(tmp_path, monkeypatch)
     proposed = create_one(root)
     context = json.loads((root / "context.json").read_text())

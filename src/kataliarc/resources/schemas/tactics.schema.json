@@ -1,1 +1,24 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"KatalIArc tactics and alternatives","type":"object","required":["scenario_arguments","tactics","pattern_tactic_interactions","tactic_interactions","alternatives"],"properties":{"scenario_arguments":{"type":"array","items":{"type":"object","required":["scenario_id","tactic_id","claim","grounds","warrant","backing","qualifier","rebuttal","evidence_status"],"properties":{"scenario_id":{"type":"string"},"tactic_id":{"type":"string"},"claim":{"type":"string"},"grounds":{"type":"array"},"warrant":{"type":"string"},"backing":{"type":"array"},"qualifier":{"type":"string"},"rebuttal":{"type":"string"},"source_refs":{"type":"array"},"evidence_status":{"enum":["documentada","inferencia/hipótesis","desconocida"]}}}},"tactics":{"type":"array"},"pattern_tactic_interactions":{"type":"array"},"tactic_interactions":{"type":"array"},"alternatives":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string","minLength":1},"tactic_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}}}}}
+{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"KatalIArc tactics and alternatives","type":"object","required":["scenario_arguments","tactics","pattern_tactic_interactions","tactic_interactions","alternatives"],"properties":{"scenario_arguments":{"type":"array","items":{"type":"object","required":["scenario_id","tactic_id","claim","grounds","warrant","backing","qualifier","rebuttal","evidence_status"],"properties":{"scenario_id":{"type":"string"},"tactic_id":{"type":"string"},"claim":{"type":"string"},"grounds":{"type":"array"},"warrant":{"type":"string"},"backing":{"type":"array"},"qualifier":{"type":"string"},"rebuttal":{"type":"string"},"source_refs":{"type":"array"},"evidence_status":{"enum":["documentada","inferencia/hipótesis","desconocida"]}}}},
+  "tactics": {
+    "type": "array",
+    "items": {
+      "properties": {
+        "candidate_origin": {
+          "type": "object",
+          "required": ["match_type"],
+          "properties": {
+            "match_type": {"enum": ["semantic", "agent", "derived"]},
+            "score": {"type": ["number", "null"]},
+            "justification": {"type": "string"}
+          },
+          "if": {"properties": {"match_type": {"const": "semantic"}}},
+          "then": {"required": ["score"], "properties": {"score": {"type": "number"}}},
+          "else": {
+            "required": ["justification"],
+            "properties": {"justification": {"pattern": "\\S"}}
+          }
+        }
+      }
+    }
+  },
+  "pattern_tactic_interactions":{"type":"array"},"tactic_interactions":{"type":"array"},"alternatives":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string","minLength":1},"tactic_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}}}}}
