@@ -7,7 +7,14 @@ import pytest
 
 from kataliarc import cli
 from kataliarc.rag import OpenAIVectorStoreRetriever
-from kataliarc.toulmin import QUALITY_MODEL, build_toulmin_input, canonical_attribute, load_tactic_catalog, matching_tactics
+from kataliarc.toulmin import (
+    QUALITY_MODEL,
+    build_design_prompt,
+    build_toulmin_input,
+    canonical_attribute,
+    load_tactic_catalog,
+    matching_tactics,
+)
 
 
 class FakeRetriever:
@@ -198,6 +205,28 @@ def test_vector_store_adapter_posts_to_search_endpoint_with_bounded_request():
     assert "secret" not in json.dumps(result)
 
 
+@pytest.mark.parametrize(("language", "no_repeat_questions", "no_restate"), [
+    ("en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content"),
+    ("es", "No vuelvas a preguntar al usuario.", "No repitas tácticas del catálogo ni contenido de los ADR"),
+])
+def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_questions, no_restate):
+    prompt = build_design_prompt(Path(".kataliarc/toulmin-input.json"), language)
+    steps = re.findall(r"^[a-d]\. .+$", prompt, re.MULTILINE)
+    assert [step[:2] for step in steps] == ["a.", "b.", "c.", "d."]
+    user_step, model_step, explicit_step, design_step = steps
+    assert all(fragment in user_step for fragment in (
+        "tacit_elicitation", "ProjectExperience (EXP-NN)", "project_context", "solution", "observed_outcome",
+        '"user answer during kataliarc toulmin design"', '"inferencia/hipótesis"', "not_elicited", no_repeat_questions,
+    ))
+    assert all(fragment in model_step for fragment in (
+        "ExpertHeuristic (HEU-NN)", '"Model knowledge with no citable source"', '"inferencia/hipótesis"', no_restate,
+    ))
+    assert explicit_step.index("tactic_catalog.candidate_tactics_by_scenario") < explicit_step.index("rag.results")
+    assert all(fragment in design_step for fragment in (
+        "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs",
+    ))
+
+
 def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_path, monkeypatch):
     project = tmp_path / "kataliarc-project"
     repo = tmp_path / "service"
@@ -351,7 +380,7 @@ def test_role_action_cli_routes_toulmin_design_to_configured_provider(tmp_path, 
         cli.main()
     except SystemExit as exc:
         assert exc.code == 0
-    assert calls == [("design", True, {"repository": Path(tmp_path), "rag_enabled": False})]
+    assert calls == [("design", True, {"repository": Path(tmp_path), "rag_enabled": False, "ask_user": True})]
 
 
 def test_role_action_cli_rejects_unmapped_pair():
