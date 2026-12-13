@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KatalIArc mechanism hypotheses",
+  "type": "object",
+  "required": ["mechanisms"],
+  "properties": {
+    "mechanisms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "scenario_id", "description", "evidence_status", "provenance"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^MEC-[0-9]{2,}$"},
+          "scenario_id": {"type": "string", "pattern": "\\S"},
+          "description": {"type": "string", "pattern": "\\S"},
+          "evidence_status": {"const": "inferencia/hipótesis"},
+          "provenance": {"const": "agent"}
+        }
+      }
+    }
+  }
+}

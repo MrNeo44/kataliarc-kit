@@ -173,6 +173,28 @@
         "business_relevance": "string"
       }
     },
+    "Mechanism": {
+      "description": "What must happen in the system to meet a quality scenario, proposed by Toulmin at runtime (T1). Solution side; it is not part of the scenario.",
+      "attributes": {
+        "id": "string",
+        "scenario_id": "string",
+        "description": "string",
+        "evidence_status": "evidence_status",
+        "provenance": "string"
+      }
+    },
+    "MechanismMatch": {
+      "description": "Association between a Mechanism and a catalog ArchitecturalTactic produced by semantic search.",
+      "attributes": {
+        "id": "string",
+        "mechanism_id": "string",
+        "tactic_id": "string",
+        "score": "number",
+        "rank": "integer",
+        "within_cutoff": "boolean",
+        "embedding_model": "string"
+      }
+    },
     "ArchitecturalDriver": {
       "description": "A requirement, quality scenario, or constraint with material influence on architecture decisions.",
       "attributes": {
@@ -296,7 +318,8 @@
         "description": "string",
         "assembly_relations": "string[]",
         "assumptions": "string[]",
-        "tactic_ids": "string[]"
+        "tactic_ids": "string[]",
+        "covered_mechanism_ids": "string[]"
       }
     },
     "ArchitecturalRisk": {
@@ -549,6 +572,27 @@
       "to": "QualityAttribute",
       "name": "characterizes",
       "meaning": "Each quality scenario concerns a quality attribute."
+    },
+    {
+      "from": "QualityScenario",
+      "to": "Mechanism",
+      "name": "addressed_by",
+      "cardinality": {"quality_scenario": "1", "mechanism": "1..*"},
+      "meaning": "Toulmin proposes mechanism hypotheses for each non-blocked scenario at design time."
+    },
+    {
+      "from": "Mechanism",
+      "to": "MechanismMatch",
+      "name": "has_match",
+      "cardinality": {"mechanism": "1", "mechanism_match": "1..*"},
+      "meaning": "When matching produces candidates, each match records an association within the mechanism's cutoff."
+    },
+    {
+      "from": "MechanismMatch",
+      "to": "ArchitecturalTactic",
+      "name": "points_to",
+      "cardinality": {"mechanism_match": "0..*", "architectural_tactic": "1"},
+      "meaning": "Each match refers to one catalog tactic."
     },
     {
       "from": "UtilityTreeBranch",

@@ -89,6 +89,22 @@ classDiagram
     +string provenance
     +evidence_status evidence_status
   }
+  class Mechanism {
+    +string id
+    +string scenario_id
+    +string description
+    +evidence_status evidence_status
+    +string provenance
+  }
+  class MechanismMatch {
+    +string id
+    +string mechanism_id
+    +string tactic_id
+    +number score
+    +integer rank
+    +boolean within_cutoff
+    +string embedding_model
+  }
   class ArchitecturalDriver {
     +string id
     +string description
@@ -191,6 +207,7 @@ classDiagram
     +string alternative_id
     +string scenario_id
     +string[] tactic_ids
+    +string[] covered_mechanism_ids
     +object criteria
     +CriticalQuestionAssessment[] critical_question_assessments
   }
@@ -309,6 +326,9 @@ classDiagram
   ArchitecturalProblem --> ArchitecturalDriver : influenced by
   ArchitecturalDriver --> QualityScenario : includes
   QualityScenario --> QualityAttribute : characterizes
+  QualityScenario "1" --> "1..*" Mechanism : addressed_by
+  Mechanism "1" --> "1..*" MechanismMatch : has_match
+  MechanismMatch "0..*" --> "1" ArchitecturalTactic : points_to
   UtilityTreeBranch --> QualityScenario : indexes scenario IDs
   ArchitecturalKnowledge --> ArchitecturalProblem : may inform
   ArchitecturalKnowledge <|-- ExplicitArchitecturalKnowledge
@@ -354,6 +374,8 @@ classDiagram
   ADRContent --> AlternativeEvaluationResult : preserves rule and action
 
   note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
+  note for Mechanism "What must happen in the system to meet a quality scenario, proposed by Toulmin at runtime (T1). Solution side; it is not part of the scenario."
+  note for MechanismMatch "Association between a Mechanism and a catalog ArchitecturalTactic produced by semantic search."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
   note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."
   note for ProjectExperience "A prior project case reported by the user during elicitation: its context, the solution applied, and the observed outcome. Once recorded as an ADR it is explicit knowledge."

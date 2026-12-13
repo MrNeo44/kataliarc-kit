@@ -2,23 +2,64 @@
   "tactics": {
     "type": "array",
     "items": {
+      "type": "object",
       "properties": {
         "candidate_origin": {
           "type": "object",
           "required": ["match_type"],
           "properties": {
-            "match_type": {"enum": ["semantic", "derived"]},
-            "score": {"type": ["number", "null"]},
+            "match_type": {"enum": ["mechanism", "derived"]},
+            "mechanism_match_ids": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^MM-[0-9]{2,}$"}
+            },
+            "mechanism_id": {"$ref": "#/$defs/mechanism_id"},
             "justification": {"type": "string"}
           },
-          "if": {"properties": {"match_type": {"const": "semantic"}}},
-          "then": {"required": ["score"], "properties": {"score": {"type": "number"}}},
+          "if": {"properties": {"match_type": {"const": "mechanism"}}},
+          "then": {"required": ["mechanism_match_ids"]},
           "else": {
-            "required": ["justification"],
+            "required": ["mechanism_id", "justification"],
             "properties": {"justification": {"pattern": "\\S"}}
           }
         }
       }
     }
   },
-  "pattern_tactic_interactions":{"type":"array"},"tactic_interactions":{"type":"array"},"alternatives":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string","minLength":1},"tactic_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}}}}}
+  "pattern_tactic_interactions":{"type":"array"},"tactic_interactions":{"type":"array"},
+  "alternatives": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "tactic_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "covered_mechanism_ids": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/mechanism_id"}
+        }
+      }
+    }
+  },
+  "discarded_mechanisms": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["mechanism_id", "justification"],
+      "properties": {
+        "mechanism_id": {"$ref": "#/$defs/mechanism_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  }
+},
+"$defs": {
+  "mechanism_id": {"type": "string", "pattern": "^MEC-[0-9]{2,}$"}
+},
+"if": {
+  "properties": {"tactics": {"contains": {"type": "object", "required": ["candidate_origin"]}}}
+},
+"then": {
+  "properties": {"alternatives": {"items": {"required": ["covered_mechanism_ids"]}}}
+}
+}

@@ -155,6 +155,7 @@ kataliarc update --global --dry-run
 | `pohl elicit` | Collects context and quality scenarios | Pohl |
 | `pohl prioritize` | Organizes the utility tree and priorities | Pohl, with client confirmation |
 | `toulmin design` | Proposes tactics and argued alternatives | Toulmin |
+| `toulmin match` | Matches saved mechanism hypotheses to catalog tactics and retrieves tactic-specific ADRs | None |
 | `walton evaluate` | Assesses each complete alternative with C1–C6 and computes its action | Walton |
 | `walton evaluate --finalize` | Validates recorded judgments and computes actions locally | Deterministic rules |
 | `walton review` | Applies explicit Walton critical-question schemes to causal claims, evidence, assumptions, analogies, and consequences | Walton |
@@ -201,14 +202,14 @@ Indexing runs asynchronously in a detached local worker; approval returns while 
 
 `context.json` is the source of truth for scenario descriptions and priorities. `utility-tree.json` contains references only; it does not duplicate scenario descriptions or priorities.
 
-Only the role/action pairs shown in the command table are valid. The Toulmin `design` action prepares repository evidence, catalog candidates, and any historical ADRs retrieved through RAG. Toulmin also asks about comparable experience before presenting proposals. `rag-test` runs a separate one-query connection diagnostic.
+The Toulmin `design` action prepares repository evidence and historical ADRs for each scenario. Toulmin asks about comparable experience before presenting proposals, then calls `match` with its mechanism hypotheses. `rag-test` runs a separate one-query connection diagnostic.
 
 ### How the roles use the process and metamodel
 
 | Role | Process responsibility | Main metamodel concepts | Handoff |
 | --- | --- | --- | --- |
 | Pohl | Elicit stakeholder context, business problem/goals/requirements, constraints, drivers, and quality scenarios; expose gaps and confirm priorities | `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`, `ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives traceable scenarios and constraints; priorities remain in `context.json` |
-| Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
+| Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `Mechanism`, `MechanismMatch`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
 | Walton | Assess every alternative/scenario pair using the versioned qualitative rubric; identify ATAM risks, sensitivity points, and cross-scenario trade-offs; apply Walton critical questions; recommend an outcome | `ScenarioAssessment`, `SensitivityPoint`, `CriticalQuestionAssessment`, `EvaluationIteration`, `ArchitecturalRisk`, `TradeOff` | User or authorized decision maker accepts, rejects, or requests changes |
 
 Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` is the single metamodel source; `walton-rubric.json` is the versioned qualitative classification contract. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
@@ -244,33 +245,42 @@ The [complete combination example](examples/walton-combination.json) uses fictio
 
 ### Toulmin design and historical ADR search
 
-Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection; it is never modified. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Before launching the agent, it writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package stores complete answers and elicitation statuses in `tacit_elicitation`, alongside file/line references, candidate tactics, and any historical ADR excerpts returned by search.
+Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Use `--no-ask` to skip the questions. Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package contains `tacit_elicitation`, file and line references, historical ADRs retrieved by scenario, and the mechanism settings under `mechanism_selection`.
 
 The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/metamodel/iso-25010-2023.json) covers all nine characteristics and 40 subcharacteristics. `init` and `update` place it in `.kataliarc/metamodel/`. The [tactic catalog](src/kataliarc/resources/tactics/catalog.json) covers the ten quality-attribute taxonomies in chapters 4–13 of [Software Architecture in Practice, fourth edition](https://www.informit.com/store/software-architecture-in-practice-9780136886099). Entries include their mechanism, conditions, limitations, and chapter and figure references. The English identifiers and Spanish aliases support lookup while preserving the original scenario labels.
 
-Semantic search supplies the catalog candidates. It ranks tactics by cosine similarity between the full scenario text and each tactic's name, mechanism, attributes, conditions, and limitations. By default, KatalIArc adapts the candidate count to the largest adjacent drop in the sorted scores, then includes a small buffer within the configured maximum. The search checks the configured range of ranks and uses the earliest position when gaps tie. When the number of eligible tactics is at or below the minimum, it keeps them all. [Taguchi et al. (2025), Efficient Context Selection for Long-Context QA: No Tuning, No Iteration, Just Adaptive-k](https://arxiv.org/abs/2506.08479)
+Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the process environment or the KatalIArc project's `.env`, or by adding `{"rag": {"vector_store_id": "vs_..."}}` to `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env` as well. Keep credentials out of source control. `toulmin design` retrieves ADRs for scenarios first. `toulmin match` uses the remaining query budget for the merged scenario–tactic pairs.
 
-Configure semantic search under `toulmin` in `.kataliarc/config.json`.
+To check connectivity without invoking a provider or running the full design phase, use `kataliarc rag-test --query "your architecture question"`. It makes exactly one search request and prints the matching ADR identifiers or filenames and scores, without dumping the retrieved text. Use `--max-results 1` for a very small response (allowed range: 1–5).
+
+### Mechanism-based tactic selection
+
+After recording user experience and expert heuristics, Toulmin describes what the system needs to do for each scenario requirement. These solution hypotheses are stored in `.kataliarc/mechanisms.json` with scenario IDs and provenance. Each description acts as a hypothetical document for retrieval, following HyDE. KatalIArc uses one such query per condition and reviews their union. Research on query decomposition found that the results depend on where decomposition is used in a retrieval pipeline. [Gao et al. (2023), Precise Zero-Shot Dense Retrieval without Relevance Labels](https://aclanthology.org/2023.acl-long.99/), [Yin et al. (2026), When Should Queries Be Decomposed?](https://arxiv.org/abs/2606.08577)
+
+`kataliarc toulmin match` validates the saved mechanisms and ranks every tactic by cosine similarity between its `mechanism` text and each hypothesis. Each list is cut at the largest adjacent drop within the configured ranks, then extended by the buffer up to the maximum. Equal drops use the earliest rank. When the catalog has at most the minimum number of tactics, it keeps them all. The output merges tactics by scenario while preserving every within-cutoff match ID. [Taguchi et al. (2025), Efficient Context Selection for Long-Context QA](https://arxiv.org/abs/2506.08479)
+
+Configure matching under `toulmin` in `.kataliarc/config.json`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `embedding_model` | `text-embedding-3-small` | Model used for catalog and scenario embeddings |
-| `semantic_cutoff` | `largest_gap` | Use `fixed` for the previous top-k selection |
-| `semantic_k_min` | `3` | First rank to check for a gap |
-| `semantic_k_max` | `15` | Last rank to check for a gap and maximum number of candidates in largest-gap mode |
-| `semantic_buffer` | `2` | Nonnegative integer number of extra candidates to keep after the gap, up to the maximum |
-| `semantic_top_k` | `8` | Candidate limit when `semantic_cutoff` is `fixed` |
-| `semantic_min_score` | `null` | Optional cosine threshold applied before either cutoff |
+| `embedding_model` | `text-embedding-3-small` | Model used for mechanism and tactic embeddings |
+| `mechanism_max_per_scenario` | `5` | Maximum hypotheses for each non-blocked scenario |
+| `mechanism_k_min` | `1` | First rank to check for a gap |
+| `mechanism_k_max` | `5` | Last rank to check for a gap and maximum number of candidates per mechanism |
+| `mechanism_buffer` | `1` | Extra candidates to keep after the gap, up to the maximum |
 
-The bounds must be integers with `1 <= semantic_k_min <= semantic_k_max`. The per-scenario `tactic_catalog.semantic_search.cutoffs` trace in `toulmin-input.json` includes all sorted scores, the one-based cut index and gap when applicable, and the selected count. The CLI caches catalog embeddings in `.kataliarc/cache/catalog-embeddings.json` by catalog SHA-256 and model. It uses the existing `OPENAI_API_KEY` lookup for embeddings. [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
+Use positive integer bounds with `mechanism_k_min <= mechanism_k_max` and a nonnegative integer buffer. The former `semantic_*` settings have been retired.
 
-Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the process environment or the KatalIArc project's `.env`, or by adding `{"rag": {"vector_store_id": "vs_..."}}` to `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env` as well. Keep credentials out of source control. KatalIArc sends bounded text queries to the vector store during `kataliarc toulmin design`, with scenario queries ahead of tactic-specific ones. Use `--no-rag` to skip both semantic catalog search and historical ADR retrieval. Use `--no-ask` to skip the questions even in a terminal. When semantic search supplies no candidates, Toulmin works from project experience, expert heuristics and available historical ADRs, or justifies a derived tactic.
+`.kataliarc/mechanism-matches.json` records the embedding model, catalog SHA-256, ordered scores for every tactic, one-based cut index, largest gap, selected count, and merged candidates. The CLI caches catalog vectors in `.kataliarc/cache/catalog-embeddings.json` by hash, model, and text fields. The recorded model, scores, mechanism inputs, and cache support reproducibility and audit. Repeated embedding requests can vary at the bit level. [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
 
-To check connectivity without invoking a provider or running the full design phase, use `kataliarc rag-test --query "your architecture question"`. It makes exactly one search request and prints the matching ADR identifiers or filenames and scores, without dumping the retrieved text. Use `--max-results 1` for a very small response (allowed range: 1–5).
+Toulmin reviews each match against the hypothesis and the tactic's conditions and limits, then consults the retrieved ADRs. Record the scenario, mechanism, match ID and score, and tactic in the argument's backing. Use the score to explain retrieval and evaluate applicability independently of the score after cutoff. Document a discarded hypothesis and its justification in `discarded_mechanisms`. Each alternative's `covered_mechanism_ids` traces its retained hypotheses to member tactics. `kataliarc validate` checks that coverage.
+
+Use `--no-rag` on `design` to skip matching and both ADR searches for the run. You can run `toulmin match --no-rag` directly to validate the saved hypotheses and record a skipped report. Matching also records a skipped report if there is no API key. Toulmin can use documented experience, heuristics, and available ADR evidence to justify derived tactics when matching supplies no fit.
 
 ```sh
 kataliarc toulmin design --repo ../service
 kataliarc toulmin design --repo ../service --no-rag --no-ask
+kataliarc toulmin match
 ```
 
 Catalog tactics are application-generic explicit knowledge. Accepted historical ADRs codify application-specific decisions and record the architects' experience in the original system. [Farenhorst and de Boer (2009), Fig. 2.1](https://link.springer.com/chapter/10.1007/978-3-642-02374-3_2)
@@ -288,18 +298,6 @@ Toulmin may derive a tactic from documented or elicited experience or from the c
 Architecture workflow artifacts are written to `.kataliarc/` for review. The client representative must confirm priorities. Hypotheses carry their own provenance labels. Verified compliance requires independent evidence.
 
 `context.json` is the source of truth for quality scenario descriptions and priorities. `utility-tree.json` only groups scenario IDs under quality-attribute branches; it does not repeat descriptions or priority values. `kataliarc validate` checks that each tree reference exists and is grouped under the scenario's attribute.
-
-### Problem labels
-
-Problem labels describe the situations or symptoms a tactic addresses in plain Spanish and English. They add language that a scenario author might use when describing a problem. The approach draws on document expansion and faceted classification for software reuse. [Nogueira et al. (2019), Document Expansion by Query Prediction](https://arxiv.org/abs/1904.08375) and [Prieto-Díaz (1991), Implementing Faceted Classification for Software Reuse](https://doi.org/10.1145/103167.103176).
-
-1. Run `kataliarc catalog labels propose` to ask the configured provider for 3–6 labels per language and tactic. Use `--only ID,ID` for a subset or `--out PATH` to change the default output, `.kataliarc/catalog-labels-proposal.json`. The CLI validates the response and writes a separate proposal file.
-2. Review and edit the proposal. Keep the IDs you want to approve and retain 1–8 distinct labels per language, each at most 80 characters.
-3. Run `kataliarc catalog labels approve --file .kataliarc/catalog-labels-proposal.json --approver "Reviewer Name"`. The CLI records the approver and approval date, writes the catalog atomically, and reports updated and skipped IDs.
-
-Both commands default to the source catalog inside the kit checkout. Pass `--catalog PATH` when running them elsewhere.
-
-Semantic search appends only approved labels to the tactic text and caches their individual embeddings alongside the tactic embeddings. An approval changes the catalog SHA-256 and invalidates that cache. Each selected candidate reports its closest approved label in `matched_label` with the label text, language, and cosine score, or `null` when it has no approved labels. Toulmin cites the label in `backing` to explain retrieval and justifies applicability in T4.
 
 ## Troubleshooting
 
