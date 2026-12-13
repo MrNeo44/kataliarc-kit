@@ -267,6 +267,8 @@ Azimut represents nonfunctional requirements as architectural policies, refines 
 | Mechanism | The catalog tactic's `mechanism` field describes how the tactic satisfies a policy |
 | Realization | The proposed tactic's `mechanism` in `tactics.json` describes how it works here, such as row locking or a conditional update |
 
+In the metamodel diagram, Mechanism appears as a conceptual entity; in domain.json and the catalog it is stored as the tactic's mechanism field because each catalog tactic has exactly one mechanism.
+
 Each policy description acts as a hypothetical document for retrieval, following HyDE. KatalIArc uses a query for each policy and reviews their union. Research on query decomposition found that the results depend on where decomposition is used in a retrieval pipeline. [Gao et al. (2023), Precise Zero-Shot Dense Retrieval without Relevance Labels](https://aclanthology.org/2023.acl-long.99/), [Yin et al. (2026), When Should Queries Be Decomposed?](https://arxiv.org/abs/2606.08577)
 
 `kataliarc toulmin match` validates the saved hypotheses and ranks every tactic by cosine similarity between its `mechanism` text and each policy. Each list is cut at the largest adjacent drop within the configured ranks, then extended by the buffer up to the maximum. Equal drops use the earliest rank. When the catalog has at most the minimum number of tactics, it keeps them all. Each match records its policy and obstacle IDs. The output merges tactics by scenario while preserving every within-cutoff match ID. [Taguchi et al. (2025), Efficient Context Selection for Long-Context QA](https://arxiv.org/abs/2506.08479)
