@@ -1,4 +1,4 @@
-"""Rank catalog tactics by the similarity of their mechanisms to a scenario."""
+"""Match proposed mechanisms to the mechanism text of catalog tactics."""
 from __future__ import annotations
 
 import json
@@ -8,25 +8,42 @@ from tempfile import NamedTemporaryFile
 
 from .rag import OpenAIEmbedder, RAGError, configured_value
 
-_DEFAULT_MODEL = "text-embedding-3-small"
-_DEFAULT_TOP_K = 8
-_SCENARIO_FIELDS = (
-    "quality_attribute", "description", "stimulus", "environment", "artifact", "response", "response_measure",
-)
-_TACTIC_FIELDS = ("name", "mechanism", "target_attributes", "conditions", "limitations")
+MECHANISM_DEFAULTS = {
+    "embedding_model": "text-embedding-3-small",
+    "mechanism_max_per_scenario": 5,
+    "mechanism_k_min": 1,
+    "mechanism_k_max": 5,
+    "mechanism_buffer": 1,
+}
+_TACTIC_TEXT_FIELDS = ["mechanism"]
 
 
-def _embedding_text(record: dict, fields: tuple[str, ...]) -> str:
-    parts = []
-    for field in fields:
-        value = record.get(field)
-        items = value if isinstance(value, list) else [value]
-        parts.extend(str(item).strip() for item in items if item not in (None, "", [], {}))
-    return "\n".join(part for part in parts if part)
+def mechanism_settings(config: dict) -> dict:
+    options = config.get("toulmin")
+    if not isinstance(options, dict):
+        options = {}
+    settings = {key: options.get(key, default) for key, default in MECHANISM_DEFAULTS.items()}
+    model = settings["embedding_model"]
+    maximum = settings["mechanism_max_per_scenario"]
+    k_min = settings["mechanism_k_min"]
+    k_max = settings["mechanism_k_max"]
+    buffer = settings["mechanism_buffer"]
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError("Invalid Toulmin config: embedding_model must be a nonempty string.")
+    if (
+        any(type(value) is not int for value in (maximum, k_min, k_max, buffer))
+        or maximum < 1 or not 1 <= k_min <= k_max or buffer < 0
+    ):
+        raise ValueError(
+            "Invalid Toulmin config: mechanism settings must be integers with "
+            "mechanism_max_per_scenario >= 1, 1 <= mechanism_k_min <= mechanism_k_max, "
+            "and mechanism_buffer >= 0."
+        )
+    return settings
 
 
 def _unit_embeddings(vectors: object, count: int) -> list[list[float]]:
-    error = "Semantic catalog search received invalid embedding vectors."
+    error = "Mechanism matching received invalid embedding vectors."
     if not isinstance(vectors, list) or len(vectors) != count:
         raise RAGError(error)
     normalized = []
@@ -45,23 +62,23 @@ def _unit_embeddings(vectors: object, count: int) -> list[list[float]]:
     return normalized
 
 
-def _read_cache(path: Path, catalog_sha256: str, model: str, count: int) -> list[list[float]] | None:
+def _read_cache(path: Path, cache_key: dict, count: int) -> list[list[float]] | None:
     try:
         cache = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(cache, dict) and (cache.get("catalog_sha256"), cache.get("model")) == (catalog_sha256, model):
+        if isinstance(cache, dict) and all(cache.get(key) == value for key, value in cache_key.items()):
             return _unit_embeddings(cache.get("embeddings"), count)
     except (OSError, ValueError, RAGError):
         pass
     return None
 
 
-def _write_cache(path: Path, catalog_sha256: str, model: str, embeddings: list[list[float]]) -> None:
+def _write_cache(path: Path, cache_key: dict, embeddings: list[list[float]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
     try:
         with temporary:
             json.dump(
-                {"catalog_sha256": catalog_sha256, "model": model, "embeddings": embeddings},
+                {**cache_key, "embeddings": embeddings},
                 temporary, separators=(",", ":"), allow_nan=False,
             )
         Path(temporary.name).replace(path)
@@ -100,109 +117,85 @@ def _largest_gap_cutoff(
     return cut_index, gaps[offset], min(cut_index + buffer, k_max, count)
 
 
-def search_catalog(
-    artifacts_dir: Path, scenarios: list[dict], tactics: list[dict], catalog_sha256: str, config: dict,
-) -> tuple[dict[str, list[dict]], dict]:
-    candidates: dict[str, list[dict]] = {scenario["id"]: [] for scenario in scenarios}
-    options = config.get("toulmin")
-    if not isinstance(options, dict):
-        options = {}
-    model = options.get("embedding_model", _DEFAULT_MODEL)
-    method = options.get("semantic_cutoff", "largest_gap")
-    k_min = options.get("semantic_k_min", 3)
-    k_max = options.get("semantic_k_max", 15)
-    buffer = options.get("semantic_buffer", 2)
-    top_k = options.get("semantic_top_k", _DEFAULT_TOP_K)
-    min_score = options.get("semantic_min_score")
+def match_catalog(
+    artifacts_dir: Path,
+    mechanisms: list[dict],
+    tactics: list[dict],
+    catalog_sha256: str,
+    settings: dict,
+    *,
+    enabled: bool,
+) -> dict:
+    model = settings["embedding_model"]
+    k_min = settings["mechanism_k_min"]
+    k_max = settings["mechanism_k_max"]
+    buffer = settings["mechanism_buffer"]
+    candidates: dict[str, dict[str, dict]] = {mechanism["scenario_id"]: {} for mechanism in mechanisms}
     warnings: list[str] = []
     cutoffs: list[dict] = []
+    matches: list[dict] = []
+    cache_key = {"catalog_sha256": catalog_sha256, "model": model, "text_fields": _TACTIC_TEXT_FIELDS}
     report = {
+        **cache_key,
         "status": "skipped",
-        "model": model if isinstance(model, str) else _DEFAULT_MODEL,
-        "catalog_sha256": catalog_sha256,
+        "matches": matches,
         "cutoffs": cutoffs,
+        "candidates_by_scenario": {scenario_id: [] for scenario_id in candidates},
         "warnings": warnings,
     }
-    if method == "fixed":
-        report["top_k"] = top_k if type(top_k) is int else _DEFAULT_TOP_K
-
-    rag = config.get("rag")
-    if isinstance(rag, dict) and not rag.get("enabled", True):
-        warnings.append("Semantic catalog search is disabled by --no-rag or rag.enabled.")
-        return candidates, report
-    if (
-        not isinstance(model, str) or not model.strip()
-        or (method == "fixed" and (type(top_k) is not int or top_k < 0))
-        or (min_score is not None and (type(min_score) not in (int, float) or not -math.inf < min_score < math.inf))
-    ):
-        report["status"] = "error"
-        warnings.append(
-            "Invalid Toulmin config. Set an embedding model name, a nonnegative integer semantic_top_k for fixed mode, "
-            "and a finite semantic_min_score or null."
-        )
-        return candidates, report
-    if (
-        method not in ("largest_gap", "fixed")
-        or any(type(value) is not int for value in (k_min, k_max, buffer))
-        or not 1 <= k_min <= k_max
-        or buffer < 0
-    ):
-        report["status"] = "error"
-        warnings.append(
-            "Invalid Toulmin config. Set semantic_cutoff to largest_gap or fixed, use integer bounds satisfying "
-            "1 <= semantic_k_min <= semantic_k_max, and set semantic_buffer to a nonnegative integer."
-        )
-        return candidates, report
-
-    queries = {}
-    for scenario in scenarios:
-        if scenario["scenario_readiness"] != "blocked":
-            text = _embedding_text(scenario, _SCENARIO_FIELDS)
-            if text:
-                queries[scenario["id"]] = text
-    if not queries or not tactics or (method == "fixed" and top_k == 0):
-        return candidates, report
+    if not enabled:
+        warnings.append("Mechanism matching is disabled by --no-rag or rag.enabled.")
+        return report
+    if not mechanisms or not tactics:
+        warnings.append("Mechanism matching requires at least one mechanism and one catalog tactic.")
+        return report
 
     api_key = configured_value("OPENAI_API_KEY", artifacts_dir.parent)
     if not api_key:
         warnings.append("OPENAI_API_KEY is not configured in the process environment or the KatalIArc project .env file.")
-        return candidates, report
+        return report
 
     cache_path = artifacts_dir / "cache" / "catalog-embeddings.json"
     try:
         embedder = OpenAIEmbedder(api_key)
-        catalog_vectors = _read_cache(cache_path, catalog_sha256, model, len(tactics))
+        catalog_vectors = _read_cache(cache_path, cache_key, len(tactics))
         if catalog_vectors is None:
-            documents = [_embedding_text(tactic, _TACTIC_FIELDS) for tactic in tactics]
+            documents = [tactic["mechanism"] for tactic in tactics]
             embeddings = embedder.embed(documents, model=model)
             catalog_vectors = _unit_embeddings(embeddings, len(tactics))
             try:
-                _write_cache(cache_path, catalog_sha256, model, embeddings)
+                _write_cache(cache_path, cache_key, embeddings)
             except OSError:
                 warnings.append("Could not write the catalog embeddings cache.")
-        query_vectors = _unit_embeddings(embedder.embed(list(queries.values()), model=model), len(queries))
+        queries = [mechanism["description"] for mechanism in mechanisms]
+        query_vectors = _unit_embeddings(embedder.embed(queries, model=model), len(queries))
         if len(query_vectors[0]) != len(catalog_vectors[0]):
-            raise RAGError("Scenario and catalog embeddings have different dimensions.")
+            raise RAGError("Mechanism and catalog embeddings have different dimensions.")
     except RAGError as exc:
         report["status"] = "error"
         warnings.append(str(exc))
-        return candidates, report
+        return report
 
-    for scenario_id, vector in zip(queries, query_vectors):
+    for mechanism, vector in zip(mechanisms, query_vectors):
         ranked = _rank_tactics(vector, catalog_vectors, tactics)
-        eligible = [score for score, _ in ranked if min_score is None or score >= min_score]
-        if method == "fixed":
-            cut_index, largest_gap = None, None
-            selected = min(top_k, len(eligible))
-        else:
-            cut_index, largest_gap, selected = _largest_gap_cutoff(eligible, k_min, k_max, buffer)
-        candidates[scenario_id] = [
-            {**tactic, "match_type": "semantic", "score": round(score, 4)}
-            for score, tactic in ranked[:selected]
-        ]
+        cut_index, largest_gap, selected = _largest_gap_cutoff([score for score, _ in ranked], k_min, k_max, buffer)
+        scenario_candidates = candidates[mechanism["scenario_id"]]
+        for rank, (score, tactic) in enumerate(ranked[:selected], start=1):
+            match_id = f"MM-{len(matches) + 1:02d}"
+            matches.append({
+                "id": match_id,
+                "mechanism_id": mechanism["id"],
+                "tactic_id": tactic["id"],
+                "score": round(score, 4),
+                "rank": rank,
+                "within_cutoff": True,
+                "embedding_model": model,
+            })
+            candidate = scenario_candidates.setdefault(tactic["id"], {**tactic, "mechanism_match_ids": []})
+            candidate["mechanism_match_ids"].append(match_id)
         cutoffs.append({
-            "scenario_id": scenario_id,
-            "method": method,
+            "mechanism_id": mechanism["id"],
+            "method": "largest_gap",
             "k_min": k_min,
             "k_max": k_max,
             "buffer": buffer,
@@ -212,4 +205,8 @@ def search_catalog(
             "scores": [{"id": tactic["id"], "score": round(score, 4)} for score, tactic in ranked],
         })
     report["status"] = "ok"
-    return candidates, report
+    report["candidates_by_scenario"] = {
+        scenario_id: [tactics_by_id[tactic_id] for tactic_id in sorted(tactics_by_id)]
+        for scenario_id, tactics_by_id in candidates.items()
+    }
+    return report

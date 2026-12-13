@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from jsonschema import Draft202012Validator
 
 from .adapters import ADAPTERS, get_adapter
+from .catalog_search import mechanism_settings
+from .mechanisms import validate_mechanism_coverage, validate_mechanisms
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
@@ -22,7 +24,14 @@ from .models import (
     requires_indeterminate_recommendation,
     source_records,
 )
-from .toulmin import TACIT_USER_PROVENANCE, build_design_prompt, build_toulmin_input, write_managed_json
+from .toulmin import (
+    TACIT_USER_PROVENANCE,
+    build_design_prompt,
+    build_mechanism_matches,
+    build_toulmin_input,
+    collect_scenarios,
+    write_managed_json,
+)
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
     approval_history as get_approval_history,
@@ -257,7 +266,7 @@ def init(agent: str, project: Optional[Path] = None, *, overwrite: bool = False,
         print("Todo está OK.")
     print(f"Inicialización lista ({len(created)} archivos nuevos o actualizados). Proyecto: {DATA}")
     print("Validación de instalación correcta: rutas y configuración comprobadas.")
-    print("Commands: kataliarc pohl elicit|prioritize, toulmin design, walton evaluate|review|decide, decide --help, validate, status")
+    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match, walton evaluate|review|decide, decide --help, validate, status")
     print(f"Comienza con: kataliarc pohl elicit (proveedor seleccionado: {adapter.label})")
     if show_progress:
         input("Presiona Enter para continuar...")
@@ -312,6 +321,40 @@ def _context_source_errors(context: dict) -> list[str]:
                 if ref not in source_ids:
                     errors.append(f"context.json.quality_scenarios[{index}].source_refs: unknown source ID {ref!r}")
     return errors
+
+
+def _validate_toulmin_mechanisms(tactics: dict) -> list[str]:
+    path = DATA / "mechanisms.json"
+    if not path.exists():
+        covers_mechanisms = any(
+            isinstance(item, dict) and "covered_mechanism_ids" in item for item in tactics.get("alternatives", [])
+        )
+        origins = (item.get("candidate_origin") for item in tactics.get("tactics", []) if isinstance(item, dict))
+        has_mechanism_origins = any(
+            isinstance(origin, dict) and (origin.get("match_type") == "mechanism" or "mechanism_id" in origin)
+            for origin in origins
+        )
+        if covers_mechanisms or has_mechanism_origins or "discarded_mechanisms" in tactics:
+            return ["tactics.json: mechanism references require mechanisms.json"]
+        return []
+    try:
+        config_path = DATA / "config.json"
+        config = load_json(config_path) if config_path.exists() else {}
+        if not isinstance(config, dict):
+            raise ValueError("config.json: expected a JSON object")
+        settings = mechanism_settings(config)
+        scenarios, _, _ = collect_scenarios(DATA)
+        data = load_json(path)
+        errors = validate_mechanisms(data, scenarios, settings["mechanism_max_per_scenario"])
+        if errors:
+            return errors
+        matches_path = DATA / "mechanism-matches.json"
+        report = load_json(matches_path) if matches_path.exists() else {}
+        if not isinstance(report, dict) or not isinstance(report.get("matches", []), list):
+            raise ValueError("mechanism-matches.json: expected an object with a list of matches")
+        return validate_mechanism_coverage(tactics, data["mechanisms"], report)
+    except (OSError, ValueError) as exc:
+        return [str(exc)]
 
 
 def validate() -> int:
@@ -385,6 +428,8 @@ def validate() -> int:
         for key in FILES["tactics.json"]:
             if not isinstance(tactic_data.get(key), list):
                 errors.append(f"tactics.json: {key} debe ser una lista")
+        if not errors:
+            errors.extend(_validate_toulmin_mechanisms(tactic_data))
         for arg in tactic_data.get("scenario_arguments", []):
             sid = arg.get("scenario_id")
             if sid not in valid:
@@ -474,7 +519,7 @@ PROMPTS_EN = {
 }
 ROLE_ACTIONS = {
     "pohl": ("elicit", "prioritize"),
-    "toulmin": ("design",),
+    "toulmin": ("design", "match"),
     "walton": ("evaluate", "review", "decide"),
 }
 
@@ -701,13 +746,10 @@ def run_stage(
                 return 2
             prompt = build_design_prompt(input_path, language)
             retrieval = input_data["rag"]
-            semantic_search = input_data["tactic_catalog"]["semantic_search"]
             print(
                 f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings. "
-                f"Semantic catalog search: {semantic_search['status']}. RAG: {retrieval['status']}."
+                f"Mechanism selection: {input_data['mechanism_selection']['status']}. Scenario ADR retrieval: {retrieval['status']}."
             )
-            for warning in semantic_search["warnings"]:
-                print(f"Semantic catalog warning: {warning}", file=sys.stderr)
             for warning in retrieval["warnings"]:
                 print(f"RAG warning: {warning}", file=sys.stderr)
             for item in blocked.values():
@@ -889,6 +931,24 @@ def run_stage(
     else:
         outputs = {"design": ["tactics.json", "tactics.md", "alternatives.md"], "evaluate": ["evaluation.json", "evaluation.md"], "review": ["review.json", "review.md"], "decide": ["decision.json", "decision.md", "decisions/ADR-001.md"]}[stage]
         print(f"Completa artefactos de {stage}: " + ", ".join(str(DATA / x) for x in outputs))
+    return 0
+
+
+def toulmin_match(*, rag_enabled: bool = True) -> int:
+    config_path = DATA / "config.json"
+    output_path = DATA / "mechanism-matches.json"
+    try:
+        config = load_json(config_path) if config_path.exists() else {}
+        if not isinstance(config, dict):
+            raise ValueError("config.json: expected a JSON object")
+        report = build_mechanism_matches(DATA, config, rag_enabled=rag_enabled)
+        write_managed_json(output_path, report)
+    except (OSError, ValueError) as exc:
+        print(f"Could not match Toulmin mechanisms: {exc}", file=sys.stderr)
+        return 2
+    print(f"Mechanism matching: {report['status']} ({len(report['matches'])} matches). Saved {output_path}.")
+    for warning in report["warnings"] + report["rag"]["warnings"]:
+        print(warning, file=sys.stderr)
     return 0
 
 
@@ -1125,6 +1185,7 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("pohl elicit", "Recoge contexto y escenarios"),
         ("pohl prioritize", "Organiza prioridades confirmadas"),
         ("toulmin design", "Propone tácticas y alternativas"),
+        ("toulmin match", "Busca tácticas para los mecanismos de Toulmin"),
         ("walton evaluate", "Evalúa escenarios, alternativas y trade-offs"),
         ("walton review", "Revisa críticamente los argumentos"),
         ("walton decide", "Integra hallazgos y recomienda un resultado"),
@@ -1186,11 +1247,13 @@ def build_parser() -> argparse.ArgumentParser:
         role_parser = subs.add_parser(role, help=f"Acciones: {action_summary}")
         role_actions = role_parser.add_subparsers(dest="role_action", required=True)
         for action in actions:
-            action_parser = role_actions.add_parser(action, help=f"Invoca {role} para la fase {action}")
+            help_text = "Busca tácticas para los mecanismos guardados" if action == "match" else f"Invoca {role} para la fase {action}"
+            action_parser = role_actions.add_parser(action, help=help_text)
             if action == "design":
                 action_parser.add_argument("--repo", type=Path, help="Target repository for read-only analysis (default: current directory)")
-                action_parser.add_argument("--no-rag", action="store_true", help="Skip semantic catalog search and historical ADR retrieval")
                 action_parser.add_argument("--no-ask", action="store_true", help="Run Toulmin without asking about prior project experience")
+            if action in {"design", "match"}:
+                action_parser.add_argument("--no-rag", action="store_true", help="Skip mechanism matching and historical ADR retrieval")
             if action == "evaluate":
                 action_parser.add_argument("--finalize", action="store_true", help="Valida las valoraciones y calcula las acciones sin invocar un agente")
     help_parser = subs.add_parser("help", help="Muestra los comandos disponibles")
@@ -1236,7 +1299,9 @@ def main() -> None:
             result = decide_action(show=args.show, accept=args.accept, reject=args.reject, request_changes=args.request_changes, history=args.history, retry_index=args.retry_index, actor=args.approver, note=args.note, supersedes=args.supersedes)
         elif args.command in ROLE_ACTIONS:
             stage = args.role_action
-            if getattr(args, "finalize", False):
+            if stage == "match":
+                result = toulmin_match(rag_enabled=not args.no_rag)
+            elif getattr(args, "finalize", False):
                 result = _finalize_walton_evaluation()
             else:
                 result = run_stage(
