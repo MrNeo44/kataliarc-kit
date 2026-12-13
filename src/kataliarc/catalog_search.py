@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import json
+from itertools import combinations
 import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from warnings import warn
 
 from .rag import OpenAIEmbedder, RAGError, configured_value
 
 MECHANISM_DEFAULTS = {
     "embedding_model": "text-embedding-3-small",
-    "mechanism_max_per_scenario": 5,
+    "obstacle_max_per_scenario": 4,
+    "mechanism_max_per_obstacle": 3,
+    "redundancy_threshold": 0.90,
     "mechanism_k_min": 1,
     "mechanism_k_max": 5,
     "mechanism_buffer": 1,
@@ -22,23 +26,33 @@ def mechanism_settings(config: dict) -> dict:
     options = config.get("toulmin")
     if not isinstance(options, dict):
         options = {}
+    if "mechanism_max_per_scenario" in options:
+        warn(
+            "Toulmin config mechanism_max_per_scenario is deprecated; use obstacle_max_per_scenario.",
+            FutureWarning, stacklevel=2,
+        )
+        options = {"obstacle_max_per_scenario": options["mechanism_max_per_scenario"], **options}
     settings = {key: options.get(key, default) for key, default in MECHANISM_DEFAULTS.items()}
     model = settings["embedding_model"]
-    maximum = settings["mechanism_max_per_scenario"]
+    max_obstacles = settings["obstacle_max_per_scenario"]
+    max_mechanisms = settings["mechanism_max_per_obstacle"]
+    threshold = settings["redundancy_threshold"]
     k_min = settings["mechanism_k_min"]
     k_max = settings["mechanism_k_max"]
     buffer = settings["mechanism_buffer"]
     if not isinstance(model, str) or not model.strip():
         raise ValueError("Invalid Toulmin config: embedding_model must be a nonempty string.")
     if (
-        any(type(value) is not int for value in (maximum, k_min, k_max, buffer))
-        or maximum < 1 or not 1 <= k_min <= k_max or buffer < 0
+        any(type(value) is not int for value in (max_obstacles, max_mechanisms, k_min, k_max, buffer))
+        or min(max_obstacles, max_mechanisms) < 1 or not 1 <= k_min <= k_max or buffer < 0
     ):
         raise ValueError(
             "Invalid Toulmin config: mechanism settings must be integers with "
-            "mechanism_max_per_scenario >= 1, 1 <= mechanism_k_min <= mechanism_k_max, "
+            "positive obstacle_max_per_scenario and mechanism_max_per_obstacle, 1 <= mechanism_k_min <= mechanism_k_max, "
             "and mechanism_buffer >= 0."
         )
+    if type(threshold) not in (int, float) or not -1 <= threshold <= 1:
+        raise ValueError("Invalid Toulmin config: redundancy_threshold must be a number between -1 and 1.")
     return settings
 
 
@@ -86,13 +100,15 @@ def _write_cache(path: Path, cache_key: dict, embeddings: list[list[float]]) -> 
         Path(temporary.name).unlink(missing_ok=True)
 
 
+def _cosine(first: list[float], second: list[float]) -> float:
+    score = math.fsum(left * right for left, right in zip(first, second))
+    return max(-1.0, min(1.0, score))
+
+
 def _rank_tactics(
     query: list[float], documents: list[list[float]], tactics: list[dict],
 ) -> list[tuple[float, dict]]:
-    matches = []
-    for tactic, document in zip(tactics, documents):
-        score = math.fsum(query_value * document_value for query_value, document_value in zip(query, document))
-        matches.append((max(-1.0, min(1.0, score)), tactic))
+    matches = [(_cosine(query, document), tactic) for tactic, document in zip(tactics, documents)]
     matches.sort(key=lambda match: (-match[0], match[1]["id"]))
     return matches
 
@@ -117,9 +133,24 @@ def _largest_gap_cutoff(
     return cut_index, gaps[offset], min(cut_index + buffer, k_max, count)
 
 
+def _redundancy_warnings(
+    kind: str, hypotheses: list[dict], vectors: list[list[float]], parent_key: str, threshold: float,
+) -> list[dict]:
+    groups: dict[str, list[tuple[str, list[float]]]] = {}
+    for hypothesis, vector in zip(hypotheses, vectors):
+        groups.setdefault(hypothesis[parent_key], []).append((hypothesis["id"], vector))
+    warnings = []
+    for group in groups.values():
+        for (first_id, first), (second_id, second) in combinations(sorted(group), 2):
+            score = _cosine(first, second)
+            if score >= threshold or math.isclose(score, threshold, rel_tol=0.0, abs_tol=1e-15):
+                warnings.append({"kind": kind, "ids": [first_id, second_id], "score": round(score, 4)})
+    return sorted(warnings, key=lambda warning: warning["ids"])
+
+
 def match_catalog(
     artifacts_dir: Path,
-    mechanisms: list[dict],
+    hypotheses: dict,
     tactics: list[dict],
     catalog_sha256: str,
     settings: dict,
@@ -130,7 +161,11 @@ def match_catalog(
     k_min = settings["mechanism_k_min"]
     k_max = settings["mechanism_k_max"]
     buffer = settings["mechanism_buffer"]
-    candidates: dict[str, dict[str, dict]] = {mechanism["scenario_id"]: {} for mechanism in mechanisms}
+    threshold = settings["redundancy_threshold"]
+    mechanisms = hypotheses["mechanisms"]
+    obstacles = hypotheses["obstacles"]
+    obstacle_scenarios = {obstacle["id"]: obstacle["scenario_id"] for obstacle in obstacles}
+    candidates: dict[str, dict[str, dict]] = {scenario_id: {} for scenario_id in obstacle_scenarios.values()}
     warnings: list[str] = []
     cutoffs: list[dict] = []
     matches: list[dict] = []
@@ -140,6 +175,8 @@ def match_catalog(
         "status": "skipped",
         "matches": matches,
         "cutoffs": cutoffs,
+        "redundancy_threshold": threshold,
+        "redundancy_warnings": [],
         "candidates_by_scenario": {scenario_id: [] for scenario_id in candidates},
         "warnings": warnings,
     }
@@ -167,7 +204,7 @@ def match_catalog(
                 _write_cache(cache_path, cache_key, embeddings)
             except OSError:
                 warnings.append("Could not write the catalog embeddings cache.")
-        queries = [mechanism["description"] for mechanism in mechanisms]
+        queries = [hypothesis["description"] for hypothesis in (*mechanisms, *obstacles)]
         query_vectors = _unit_embeddings(embedder.embed(queries, model=model), len(queries))
         if len(query_vectors[0]) != len(catalog_vectors[0]):
             raise RAGError("Mechanism and catalog embeddings have different dimensions.")
@@ -176,15 +213,23 @@ def match_catalog(
         warnings.append(str(exc))
         return report
 
-    for mechanism, vector in zip(mechanisms, query_vectors):
+    mechanism_vectors = query_vectors[:len(mechanisms)]
+    obstacle_vectors = query_vectors[len(mechanisms):]
+    report["redundancy_warnings"] = [
+        *_redundancy_warnings("obstacle", obstacles, obstacle_vectors, "scenario_id", threshold),
+        *_redundancy_warnings("mechanism", mechanisms, mechanism_vectors, "obstacle_id", threshold),
+    ]
+    for mechanism, vector in zip(mechanisms, mechanism_vectors):
+        obstacle_id = mechanism["obstacle_id"]
         ranked = _rank_tactics(vector, catalog_vectors, tactics)
         cut_index, largest_gap, selected = _largest_gap_cutoff([score for score, _ in ranked], k_min, k_max, buffer)
-        scenario_candidates = candidates[mechanism["scenario_id"]]
+        scenario_candidates = candidates[obstacle_scenarios[obstacle_id]]
         for rank, (score, tactic) in enumerate(ranked[:selected], start=1):
             match_id = f"MM-{len(matches) + 1:02d}"
             matches.append({
                 "id": match_id,
                 "mechanism_id": mechanism["id"],
+                "obstacle_id": obstacle_id,
                 "tactic_id": tactic["id"],
                 "score": round(score, 4),
                 "rank": rank,

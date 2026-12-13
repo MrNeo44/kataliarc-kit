@@ -20,7 +20,7 @@ A scenario is `blocked` if one of its `source_refs` points to a record with `cri
 | Criterion | What the judgment must address |
 | --- | --- |
 | C1 · Pertinence | Link the alternative to the scenario and its intended response. |
-| C2 · Mechanism and evidence | Explain the causal mechanism, including tactic interactions. Cite available technical measurements, Bass catalog entries, and historical ADR references with their applicability limits. |
+| C2 · Mechanism and evidence | Explain the causal mechanism, including tactic interactions. Use `mechanisms.json` and `tactics.json` to check that each obstacle is plausible for its scenario and that the alternative's mechanisms remove the retained obstacles. Record implausible, unresolved, or partly resolved obstacles as findings. Cite available technical measurements, Bass catalog entries, and historical ADR references with their applicability limits. |
 | C3 · Applicability | Check recorded technical, architectural, operational, and stakeholder constraints. |
 | C4 · Sufficiency | Explain under what conditions the combination could meet the response measure and where additional tactics or evidence are needed. Reserve quantitative compliance claims for measured evidence. |
 | C5 · Consequences | Record justified ATAM-inspired risks, no risks, sensitivity points, trade-offs, and mitigations. Use empty collections where no finding is justified. Link each finding to the affected alternative and scenarios. |
