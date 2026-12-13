@@ -12,8 +12,8 @@ from datetime import datetime, timezone
 from jsonschema import Draft202012Validator
 
 from .adapters import ADAPTERS, get_adapter
-from .catalog_search import mechanism_settings
-from .mechanisms import validate_mechanism_coverage, validate_mechanisms
+from .catalog_search import policy_settings
+from .policies import policies_path, validate_policies, validate_policy_coverage
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
@@ -27,7 +27,7 @@ from .models import (
 from .toulmin import (
     TACIT_USER_PROVENANCE,
     build_design_prompt,
-    build_mechanism_matches,
+    build_policy_matches,
     build_toulmin_input,
     collect_scenarios,
     write_managed_json,
@@ -323,44 +323,50 @@ def _context_source_errors(context: dict) -> list[str]:
     return errors
 
 
-def _validate_toulmin_mechanisms(tactics: dict) -> list[str]:
-    path = DATA / "mechanisms.json"
+def _validate_toulmin_policies(tactics: dict) -> list[str]:
+    try:
+        path = policies_path(DATA)
+    except ValueError as exc:
+        return [str(exc)]
     if not path.exists():
         covers_hypotheses = any(
             isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_mechanism_ids" in item)
             for item in tactics.get("alternatives", [])
         )
         origins = (item.get("candidate_origin") for item in tactics.get("tactics", []) if isinstance(item, dict))
-        has_mechanism_origins = any(
-            isinstance(origin, dict) and (origin.get("match_type") == "mechanism" or "mechanism_id" in origin)
+        has_policy_origins = any(
+            isinstance(origin, dict) and (
+                origin.get("match_type") in ("policy", "mechanism") or "policy_id" in origin or "mechanism_id" in origin
+            )
             for origin in origins
         )
-        has_realizations = any(
-            isinstance(item, dict) and "realizes_mechanism_ids" in item for item in tactics.get("tactics", [])
+        has_policy_assignments = any(
+            isinstance(item, dict) and ("satisfies_policy_ids" in item or "realizes_mechanism_ids" in item)
+            for item in tactics.get("tactics", [])
         )
-        if covers_hypotheses or has_mechanism_origins or has_realizations or {
-            "discarded_mechanisms", "discarded_obstacles", "redundancy_resolutions",
+        if covers_hypotheses or has_policy_origins or has_policy_assignments or {
+            "discarded_mechanisms", "discarded_policies", "discarded_obstacles", "redundancy_resolutions",
         }.intersection(tactics):
-            return ["tactics.json: obstacle and mechanism references require mechanisms.json"]
+            return ["tactics.json: obstacle and policy references require policies.json"]
         return []
     try:
         config_path = DATA / "config.json"
         config = load_json(config_path) if config_path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("config.json: expected a JSON object")
-        settings = mechanism_settings(config)
+        settings = policy_settings(config)
         scenarios, _, _ = collect_scenarios(DATA)
         data = load_json(path)
-        errors = validate_mechanisms(data, scenarios, settings)
+        errors = validate_policies(data, scenarios, settings)
         if errors:
             return errors
-        matches_path = DATA / "mechanism-matches.json"
+        matches_path = DATA / "policy-matches.json"
         report = load_json(matches_path) if matches_path.exists() else {}
         if not isinstance(report, dict) or any(
             not isinstance(report.get(key, []), list) for key in ("matches", "redundancy_warnings")
         ):
-            raise ValueError("mechanism-matches.json: expected an object with lists of matches and redundancy warnings")
-        return validate_mechanism_coverage(tactics, data, report)
+            raise ValueError("policy-matches.json: expected an object with lists of matches and redundancy warnings")
+        return validate_policy_coverage(tactics, data, report)
     except (OSError, ValueError) as exc:
         return [str(exc)]
 
@@ -437,7 +443,7 @@ def validate() -> int:
             if not isinstance(tactic_data.get(key), list):
                 errors.append(f"tactics.json: {key} debe ser una lista")
         if not errors:
-            errors.extend(_validate_toulmin_mechanisms(tactic_data))
+            errors.extend(_validate_toulmin_policies(tactic_data))
         for arg in tactic_data.get("scenario_arguments", []):
             sid = arg.get("scenario_id")
             if sid not in valid:
@@ -732,7 +738,7 @@ def run_stage(
             try:
                 input_data = build_toulmin_input(DATA, repository or ROOT, config)
             except (OSError, ValueError, json.JSONDecodeError) as exc:
-                print(f"Could not analyze the repository for Toulmin: {exc}", file=sys.stderr)
+                print(f"Could not prepare the Toulmin input: {exc}", file=sys.stderr)
                 return 2
             analysis_path = DATA / "repository-analysis.json"
             input_path = DATA / "toulmin-input.json"
@@ -756,7 +762,7 @@ def run_stage(
             retrieval = input_data["rag"]
             print(
                 f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings. "
-                f"Mechanism selection: {input_data['mechanism_selection']['status']}. Scenario ADR retrieval: {retrieval['status']}."
+                f"Policy selection: {input_data['policy_selection']['status']}. Scenario ADR retrieval: {retrieval['status']}."
             )
             for warning in retrieval["warnings"]:
                 print(f"RAG warning: {warning}", file=sys.stderr)
@@ -944,18 +950,18 @@ def run_stage(
 
 def toulmin_match(*, rag_enabled: bool = True) -> int:
     config_path = DATA / "config.json"
-    output_path = DATA / "mechanism-matches.json"
+    output_path = DATA / "policy-matches.json"
     try:
         config = load_json(config_path) if config_path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("config.json: expected a JSON object")
-        report = build_mechanism_matches(DATA, config, rag_enabled=rag_enabled)
+        report = build_policy_matches(DATA, config, rag_enabled=rag_enabled)
         write_managed_json(output_path, report)
     except (OSError, ValueError) as exc:
-        print(f"Could not match Toulmin mechanisms: {exc}", file=sys.stderr)
+        print(f"Could not match Toulmin policies: {exc}", file=sys.stderr)
         return 2
     print(
-        f"Mechanism matching: {report['status']} ({len(report['matches'])} matches, "
+        f"Policy matching: {report['status']} ({len(report['matches'])} matches, "
         f"{len(report['redundancy_warnings'])} redundancy warnings). Saved {output_path}."
     )
     for warning in report["warnings"] + report["rag"]["warnings"]:
@@ -1183,6 +1189,9 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
         return 2
 
 
+_TOULMIN_MATCH_HELP = "Busca tácticas cuyo mecanismo satisface cada política"
+
+
 def build_public_help_parser() -> argparse.ArgumentParser:
     """Build the concise, user-facing help view with standard argparse formatting."""
     parser = argparse.ArgumentParser(
@@ -1196,7 +1205,7 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("pohl elicit", "Recoge contexto y escenarios"),
         ("pohl prioritize", "Organiza prioridades confirmadas"),
         ("toulmin design", "Propone tácticas y alternativas"),
-        ("toulmin match", "Busca tácticas para los mecanismos de Toulmin"),
+        ("toulmin match", _TOULMIN_MATCH_HELP),
         ("walton evaluate", "Evalúa escenarios, alternativas y trade-offs"),
         ("walton review", "Revisa críticamente los argumentos"),
         ("walton decide", "Integra hallazgos y recomienda un resultado"),
@@ -1258,13 +1267,15 @@ def build_parser() -> argparse.ArgumentParser:
         role_parser = subs.add_parser(role, help=f"Acciones: {action_summary}")
         role_actions = role_parser.add_subparsers(dest="role_action", required=True)
         for action in actions:
-            help_text = "Busca tácticas para los mecanismos guardados" if action == "match" else f"Invoca {role} para la fase {action}"
-            action_parser = role_actions.add_parser(action, help=help_text)
+            if action == "match":
+                action_parser = role_actions.add_parser(action, help=_TOULMIN_MATCH_HELP, description=_TOULMIN_MATCH_HELP)
+            else:
+                action_parser = role_actions.add_parser(action, help=f"Invoca {role} para la fase {action}")
             if action == "design":
                 action_parser.add_argument("--repo", type=Path, help="Target repository for read-only analysis (default: current directory)")
                 action_parser.add_argument("--no-ask", action="store_true", help="Run Toulmin without asking about prior project experience")
             if action in {"design", "match"}:
-                action_parser.add_argument("--no-rag", action="store_true", help="Skip mechanism matching and historical ADR retrieval")
+                action_parser.add_argument("--no-rag", action="store_true", help="Skip policy matching and historical ADR retrieval")
             if action == "evaluate":
                 action_parser.add_argument("--finalize", action="store_true", help="Valida las valoraciones y calcula las acciones sin invocar un agente")
     help_parser = subs.add_parser("help", help="Muestra los comandos disponibles")

@@ -96,16 +96,17 @@ classDiagram
     +evidence_status evidence_status
     +string provenance
   }
-  class Mechanism {
+  class ArchitecturalPolicy {
     +string id
     +string obstacle_id
     +string description
     +evidence_status evidence_status
     +string provenance
   }
-  class MechanismMatch {
+  class PolicyMatch {
     +string id
-    +string mechanism_id
+    +string policy_id
+    +string obstacle_id
     +string tactic_id
     +number score
     +integer rank
@@ -335,10 +336,10 @@ classDiagram
   ArchitecturalDriver --> QualityScenario : includes
   QualityScenario --> QualityAttribute : characterizes
   QualityScenario "1" --> "1..*" Obstacle : threatened_by
-  Obstacle "1" --> "1..*" Mechanism : resolved_by
-  Mechanism "1" --> "1..*" MechanismMatch : has_match
-  MechanismMatch "0..*" --> "1" ArchitecturalTactic : points_to
-  Mechanism "0..*" --> "0..1" ArchitecturalTactic : realized_by
+  Obstacle "1" --> "1..*" ArchitecturalPolicy : resolved_by
+  ArchitecturalPolicy "1" --> "1..*" PolicyMatch : has_match
+  PolicyMatch "0..*" --> "1" ArchitecturalTactic : points_to
+  ArchitecturalPolicy "0..*" --> "0..1" ArchitecturalTactic : satisfied_by
   UtilityTreeBranch --> QualityScenario : indexes scenario IDs
   ArchitecturalKnowledge --> ArchitecturalProblem : may inform
   ArchitecturalKnowledge <|-- ExplicitArchitecturalKnowledge
@@ -384,9 +385,9 @@ classDiagram
   ADRContent --> AlternativeEvaluationResult : preserves rule and action
 
   note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
-  note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative mechanisms."
-  note for Mechanism "What must happen in the system to remove an obstacle. Mechanisms of the same obstacle are alternative resolutions, not parts that add up."
-  note for MechanismMatch "Search record: every candidate retrieved for a mechanism, kept or discarded."
+  note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies."
+  note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions."
+  note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
   note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."
   note for ProjectExperience "A prior project case reported by the user during elicitation: its context, the solution applied, and the observed outcome. Once recorded as an ADR it is explicit knowledge."

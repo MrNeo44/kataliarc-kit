@@ -155,7 +155,7 @@ kataliarc update --global --dry-run
 | `pohl elicit` | Collects context and quality scenarios | Pohl |
 | `pohl prioritize` | Organizes the utility tree and priorities | Pohl, with client confirmation |
 | `toulmin design` | Proposes tactics and argued alternatives | Toulmin |
-| `toulmin match` | Matches saved mechanism hypotheses to catalog tactics and retrieves tactic-specific ADRs | None |
+| `toulmin match` | Matches saved architectural policies to catalog tactics and retrieves tactic-specific ADRs | None |
 | `walton evaluate` | Assesses each complete alternative with C1–C6 and computes its action | Walton |
 | `walton evaluate --finalize` | Validates recorded judgments and computes actions locally | Deterministic rules |
 | `walton review` | Applies explicit Walton critical-question schemes to causal claims, evidence, assumptions, analogies, and consequences | Walton |
@@ -202,14 +202,14 @@ Indexing runs asynchronously in a detached local worker; approval returns while 
 
 `context.json` is the source of truth for scenario descriptions and priorities. `utility-tree.json` contains references only; it does not duplicate scenario descriptions or priorities.
 
-The Toulmin `design` action prepares repository evidence and historical ADRs for each scenario. Toulmin asks about comparable experience before presenting proposals, then calls `match` with its mechanism hypotheses. `rag-test` runs a separate one-query connection diagnostic.
+The Toulmin `design` action prepares repository evidence and historical ADRs for each scenario. Toulmin asks about comparable experience before presenting proposals, then calls `match` with its architectural policies. `rag-test` runs a separate one-query connection diagnostic.
 
 ### How the roles use the process and metamodel
 
 | Role | Process responsibility | Main metamodel concepts | Handoff |
 | --- | --- | --- | --- |
 | Pohl | Elicit stakeholder context, business problem/goals/requirements, constraints, drivers, and quality scenarios; expose gaps and confirm priorities | `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`, `ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives traceable scenarios and constraints; priorities remain in `context.json` |
-| Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`, `Mechanism`, `MechanismMatch`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
+| Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`, `ArchitecturalPolicy`, `PolicyMatch`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
 | Walton | Assess every alternative/scenario pair using the versioned qualitative rubric; identify ATAM risks, sensitivity points, and cross-scenario trade-offs; apply Walton critical questions; recommend an outcome | `ScenarioAssessment`, `SensitivityPoint`, `CriticalQuestionAssessment`, `EvaluationIteration`, `ArchitecturalRisk`, `TradeOff` | User or authorized decision maker accepts, rejects, or requests changes |
 
 Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` is the single metamodel source; `walton-rubric.json` is the versioned qualitative classification contract. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
@@ -245,7 +245,7 @@ The [complete combination example](examples/walton-combination.json) uses fictio
 
 ### Toulmin design and historical ADR search
 
-Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Use `--no-ask` to skip the questions. Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package contains `tacit_elicitation`, file and line references, historical ADRs retrieved by scenario, and the mechanism settings under `mechanism_selection`.
+Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Use `--no-ask` to skip the questions. Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package contains `tacit_elicitation`, file and line references, historical ADRs retrieved by scenario, and the matching settings under `policy_selection`.
 
 The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/metamodel/iso-25010-2023.json) covers all nine characteristics and 40 subcharacteristics. `init` and `update` place it in `.kataliarc/metamodel/`. The [tactic catalog](src/kataliarc/resources/tactics/catalog.json) covers the ten quality-attribute taxonomies in chapters 4–13 of [Software Architecture in Practice, fourth edition](https://www.informit.com/store/software-architecture-in-practice-9780136886099). Entries include their mechanism, conditions, limitations, and chapter and figure references. The English identifiers and Spanish aliases support lookup while preserving the original scenario labels.
 
@@ -253,35 +253,47 @@ Configure an existing OpenAI vector store with `kataliarc init --agent codex --r
 
 To check connectivity without invoking a provider or running the full design phase, use `kataliarc rag-test --query "your architecture question"`. It makes exactly one search request and prints the matching ADR identifiers or filenames and scores, without dumping the retrieved text. Use `--max-results 1` for a very small response (allowed range: 1–5).
 
-### Mechanism-based tactic selection
+### Policy-based tactic selection
 
-After recording user experience and expert heuristics, Toulmin identifies distinct causes that could prevent a scenario from meeting its response measure. Each obstacle is a hypothesis linked to the scenario. Toulmin describes alternative mechanisms for removing each obstacle and saves both arrays with provenance in `.kataliarc/mechanisms.json`. This step adapts obstacle analysis from KAOS. [van Lamsweerde and Letier (2000), Handling Obstacles in Goal-Oriented Requirements Engineering](https://doi.org/10.1109/32.879820)
+After recording user experience and expert heuristics, Toulmin identifies distinct causes that could prevent a scenario from meeting its response measure. For each obstacle, Toulmin writes alternative architectural policies specifying what must hold in the system to remove it. Both arrays are saved with provenance in `.kataliarc/policies.json`. This step adapts obstacle analysis from KAOS. [van Lamsweerde and Letier (2000), Handling Obstacles in Goal-Oriented Requirements Engineering](https://doi.org/10.1109/32.879820)
 
-Each mechanism description acts as a hypothetical document for retrieval, following HyDE. KatalIArc uses a query for each mechanism and reviews their union. Research on query decomposition found that the results depend on where decomposition is used in a retrieval pipeline. [Gao et al. (2023), Precise Zero-Shot Dense Retrieval without Relevance Labels](https://aclanthology.org/2023.acl-long.99/), [Yin et al. (2026), When Should Queries Be Decomposed?](https://arxiv.org/abs/2606.08577)
+Azimut represents nonfunctional requirements as architectural policies, refines policies into mechanisms that satisfy them, and uses components to implement those mechanisms. [López and Astudillo, Explicit Architectural Policies to Satisfy NFRs Using COTS, MoDELS 2005, LNCS 3844, pp. 227–236](https://link.springer.com/chapter/10.1007/11663430_24), [Astudillo, Pereira, and López, Evaluating Alternative COTS Assemblies from Imperfect Component Information, QoSA 2006, LNCS 4214, pp. 27–42](https://link.springer.com/chapter/10.1007/11921998_7)
 
-`kataliarc toulmin match` validates the saved hypotheses and ranks every tactic by cosine similarity between its `mechanism` text and each mechanism hypothesis. Each list is cut at the largest adjacent drop within the configured ranks, then extended by the buffer up to the maximum. Equal drops use the earliest rank. When the catalog has at most the minimum number of tactics, it keeps them all. Each match records its obstacle ID. The output merges tactics by scenario while preserving every within-cutoff match ID. [Taguchi et al. (2025), Efficient Context Selection for Long-Context QA](https://arxiv.org/abs/2506.08479)
+| Step | KatalIArc record |
+| --- | --- |
+| NFR / quality scenario | The required quality response and its measure |
+| Obstacle | A condition that could prevent the scenario from meeting the measure |
+| Architectural policy | What must hold to remove the obstacle |
+| Mechanism | The catalog tactic's `mechanism` field describes how the tactic satisfies a policy |
+| Realization | The proposed tactic's `mechanism` in `tactics.json` describes how it works here, such as row locking or a conditional update |
 
-The matcher also checks descriptions for redundancy. It compares obstacles within the same scenario and mechanisms within the same obstacle. Pairs at or above `redundancy_threshold` appear in `redundancy_warnings` with both IDs and their cosine similarity. Record each pair in `tactics.json` under `redundancy_resolutions` with a `merged` or `kept` action and a justification. Keep the original hypothesis records and mark the duplicate as discarded when merging.
+Each policy description acts as a hypothetical document for retrieval, following HyDE. KatalIArc uses a query for each policy and reviews their union. Research on query decomposition found that the results depend on where decomposition is used in a retrieval pipeline. [Gao et al. (2023), Precise Zero-Shot Dense Retrieval without Relevance Labels](https://aclanthology.org/2023.acl-long.99/), [Yin et al. (2026), When Should Queries Be Decomposed?](https://arxiv.org/abs/2606.08577)
+
+`kataliarc toulmin match` validates the saved hypotheses and ranks every tactic by cosine similarity between its `mechanism` text and each policy. Each list is cut at the largest adjacent drop within the configured ranks, then extended by the buffer up to the maximum. Equal drops use the earliest rank. When the catalog has at most the minimum number of tactics, it keeps them all. Each match records its policy and obstacle IDs. The output merges tactics by scenario while preserving every within-cutoff match ID. [Taguchi et al. (2025), Efficient Context Selection for Long-Context QA](https://arxiv.org/abs/2506.08479)
+
+The matcher also checks descriptions for redundancy. It compares obstacles within the same scenario and policies within the same obstacle. Pairs at or above `redundancy_threshold` appear in `redundancy_warnings` with both IDs and their cosine similarity. Record each pair in `tactics.json` under `redundancy_resolutions` with a `merged` or `kept` action and a justification. Keep the original hypothesis records and mark the duplicate as discarded when merging.
 
 Configure matching under `toulmin` in `.kataliarc/config.json`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `embedding_model` | `text-embedding-3-small` | Model used for obstacle, mechanism, and tactic embeddings |
+| `embedding_model` | `text-embedding-3-small` | Model used for obstacle, policy, and tactic mechanism embeddings |
 | `obstacle_max_per_scenario` | `4` | Maximum obstacles for each non-blocked scenario |
-| `mechanism_max_per_obstacle` | `3` | Maximum alternative mechanisms for each obstacle |
+| `policy_max_per_obstacle` | `3` | Maximum alternative policies for each obstacle |
 | `redundancy_threshold` | `0.90` | Inclusive cosine threshold for redundancy warnings |
-| `mechanism_k_min` | `1` | First rank to check for a gap |
-| `mechanism_k_max` | `5` | Last rank to check for a gap and maximum number of candidates per mechanism |
-| `mechanism_buffer` | `1` | Extra candidates to keep after the gap, up to the maximum |
+| `policy_k_min` | `1` | First rank to check for a gap |
+| `policy_k_max` | `5` | Last rank to check for a gap and maximum number of candidates per policy |
+| `policy_buffer` | `1` | Extra candidates to keep after the gap, up to the maximum |
 
-Use positive integer bounds with `mechanism_k_min <= mechanism_k_max`, a nonnegative integer buffer, and a cosine threshold between −1 and 1. The deprecated `mechanism_max_per_scenario` key is accepted as an alias for `obstacle_max_per_scenario` with a warning. An explicit `obstacle_max_per_scenario` takes precedence.
+Use positive integer bounds with `policy_k_min <= policy_k_max`, a nonnegative integer buffer, and a cosine threshold between −1 and 1. The old `mechanism_max_per_obstacle`, `mechanism_k_min`, `mechanism_k_max`, and `mechanism_buffer` keys are aliases for their `policy_*` counterparts and emit deprecation warnings. The earlier `mechanism_max_per_scenario` aliases `obstacle_max_per_scenario`. Explicit new keys take precedence. Match also accepts the deprecated `mechanism_selection` block in an existing `toulmin-input.json`.
 
-`.kataliarc/mechanism-matches.json` records the embedding model, catalog SHA-256, ordered scores for every tactic, one-based cut index, largest gap, selected count, and merged candidates. The CLI caches catalog vectors in `.kataliarc/cache/catalog-embeddings.json` by hash, model, and text fields. The recorded model, scores, mechanism inputs, and cache support reproducibility and audit. Repeated embedding requests can vary at the bit level. [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
+`.kataliarc/policy-matches.json` records the embedding model, catalog SHA-256, ordered scores for every tactic, one-based cut index, largest gap, selected count, and merged candidates. The CLI caches catalog vectors in `.kataliarc/cache/catalog-embeddings.json` by hash, model, and text fields. The recorded model, scores, policy inputs, and cache support reproducibility and audit. Repeated embedding requests can vary at the bit level. [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
 
-Toulmin reviews each match against the hypothesis and the tactic's conditions and limits, then consults retrieved ADRs. Each retained mechanism has one chosen tactic, and a tactic can realize several mechanisms through `realizes_mechanism_ids`. The number of matches adds no support. Record the scenario, obstacle, mechanism, match ID and score, and tactic in the argument's backing. Use scores to explain retrieval and justify applicability through the causal argument. Name partly resolved obstacles in rebuttal.
+Toulmin reviews each match against the policy and the tactic's conditions and limits, then consults retrieved ADRs. Each retained policy has one chosen tactic, and a tactic can satisfy several policies through `satisfies_policy_ids`. The number of matches adds no support. Record the scenario, obstacle, policy, match ID and score, and tactic and its mechanism in the argument's backing. Use scores to explain retrieval and justify applicability through the causal argument. Name partly resolved obstacles in rebuttal.
 
-Record discards with justifications in `discarded_obstacles` or `discarded_mechanisms`. Each retained obstacle needs at least one retained mechanism. Each alternative lists all retained obstacles in `covered_obstacle_ids` and resolves each through a mechanism realized by one of its member tactics. Alternatives can resolve an obstacle through different mechanisms. `kataliarc validate` checks this coverage, the chosen tactics, and the redundancy resolutions. For a design created with the earlier mechanism format, rerun `toulmin design` to record obstacles and refresh the tactic and coverage links.
+Record discards with justifications in `discarded_obstacles` or `discarded_policies`. Each retained obstacle needs at least one retained policy. Each alternative lists all retained obstacles in `covered_obstacle_ids` and resolves each through a policy satisfied by one of its member tactics. Alternatives can choose different policies for an obstacle. `kataliarc validate` checks this coverage, the chosen tactics, and the redundancy resolutions.
+
+To migrate an existing design, rename `.kataliarc/mechanisms.json` to `.kataliarc/policies.json`, rename its `mechanisms` array to `policies`, and convert its IDs to `POL-NN`. Rerun `toulmin match` to generate `PM-NN` matches, then update the policy and match references in `tactics.json` to the new schema.
 
 Use `--no-rag` on `design` to skip embedding-based matching, redundancy checks, and both ADR searches for the run. You can run `toulmin match --no-rag` directly to validate the saved hypotheses and record a skipped report. Matching also records a skipped report if there is no API key. Toulmin can use documented experience, heuristics, and available ADR evidence to justify derived tactics when matching supplies no fit.
 

@@ -174,7 +174,7 @@
       }
     },
     "Obstacle": {
-      "description": "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative mechanisms.",
+      "description": "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies.",
       "attributes": {
         "id": "string",
         "scenario_id": "string",
@@ -183,8 +183,8 @@
         "provenance": "string"
       }
     },
-    "Mechanism": {
-      "description": "What must happen in the system to remove an obstacle. Mechanisms of the same obstacle are alternative resolutions, not parts that add up.",
+    "ArchitecturalPolicy": {
+      "description": "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions.",
       "attributes": {
         "id": "string",
         "obstacle_id": "string",
@@ -193,11 +193,12 @@
         "provenance": "string"
       }
     },
-    "MechanismMatch": {
-      "description": "Search record: every candidate retrieved for a mechanism, kept or discarded.",
+    "PolicyMatch": {
+      "description": "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded.",
       "attributes": {
         "id": "string",
-        "mechanism_id": "string",
+        "policy_id": "string",
+        "obstacle_id": "string",
         "tactic_id": "string",
         "score": "number",
         "rank": "integer",
@@ -592,31 +593,31 @@
     },
     {
       "from": "Obstacle",
-      "to": "Mechanism",
+      "to": "ArchitecturalPolicy",
       "name": "resolved_by",
-      "cardinality": {"obstacle": "1", "mechanism": "1..*"},
-      "meaning": "Each mechanism describes an alternative way to remove its obstacle."
+      "cardinality": {"obstacle": "1", "architectural_policy": "1..*"},
+      "meaning": "Each architectural policy describes an alternative way to remove its obstacle."
     },
     {
-      "from": "Mechanism",
-      "to": "MechanismMatch",
+      "from": "ArchitecturalPolicy",
+      "to": "PolicyMatch",
       "name": "has_match",
-      "cardinality": {"mechanism": "1", "mechanism_match": "1..*"},
-      "meaning": "When matching produces candidates, each match records an association within the mechanism's cutoff."
+      "cardinality": {"architectural_policy": "1", "policy_match": "1..*"},
+      "meaning": "When matching produces candidates, each match records an association within the policy's cutoff."
     },
     {
-      "from": "MechanismMatch",
+      "from": "PolicyMatch",
       "to": "ArchitecturalTactic",
       "name": "points_to",
-      "cardinality": {"mechanism_match": "0..*", "architectural_tactic": "1"},
+      "cardinality": {"policy_match": "0..*", "architectural_tactic": "1"},
       "meaning": "Each match refers to one catalog tactic."
     },
     {
-      "from": "Mechanism",
+      "from": "ArchitecturalPolicy",
       "to": "ArchitecturalTactic",
-      "name": "realized_by",
-      "cardinality": {"mechanism": "0..*", "architectural_tactic": "0..1"},
-      "meaning": "A mechanism has at most one chosen tactic. A tactic may realize several mechanisms."
+      "name": "satisfied_by",
+      "cardinality": {"architectural_policy": "0..*", "architectural_tactic": "0..1"},
+      "meaning": "A policy has at most one chosen tactic whose mechanism satisfies it. A tactic may satisfy several policies."
     },
     {
       "from": "UtilityTreeBranch",
