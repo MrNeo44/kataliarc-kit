@@ -1,4 +1,4 @@
-"""Match proposed mechanisms to the mechanism text of catalog tactics."""
+"""Match architectural policies to the mechanism text of catalog tactics."""
 from __future__ import annotations
 
 import json
@@ -10,46 +10,49 @@ from warnings import warn
 
 from .rag import OpenAIEmbedder, RAGError, configured_value
 
-MECHANISM_DEFAULTS = {
+POLICY_DEFAULTS = {
     "embedding_model": "text-embedding-3-small",
     "obstacle_max_per_scenario": 4,
-    "mechanism_max_per_obstacle": 3,
+    "policy_max_per_obstacle": 3,
     "redundancy_threshold": 0.90,
-    "mechanism_k_min": 1,
-    "mechanism_k_max": 5,
-    "mechanism_buffer": 1,
+    "policy_k_min": 1,
+    "policy_k_max": 5,
+    "policy_buffer": 1,
+}
+_DEPRECATED_SETTINGS = {
+    "mechanism_max_per_scenario": "obstacle_max_per_scenario",
+    "mechanism_max_per_obstacle": "policy_max_per_obstacle",
+    "mechanism_k_min": "policy_k_min",
+    "mechanism_k_max": "policy_k_max",
+    "mechanism_buffer": "policy_buffer",
 }
 _TACTIC_TEXT_FIELDS = ["mechanism"]
 
 
-def mechanism_settings(config: dict) -> dict:
+def policy_settings(config: dict) -> dict:
     options = config.get("toulmin")
-    if not isinstance(options, dict):
-        options = {}
-    if "mechanism_max_per_scenario" in options:
-        warn(
-            "Toulmin config mechanism_max_per_scenario is deprecated; use obstacle_max_per_scenario.",
-            FutureWarning, stacklevel=2,
-        )
-        options = {"obstacle_max_per_scenario": options["mechanism_max_per_scenario"], **options}
-    settings = {key: options.get(key, default) for key, default in MECHANISM_DEFAULTS.items()}
+    options = options.copy() if isinstance(options, dict) else {}
+    for old, new in _DEPRECATED_SETTINGS.items():
+        if old in options:
+            warn(f"Toulmin config {old} is deprecated. Use {new}.", FutureWarning, stacklevel=2)
+            options.setdefault(new, options[old])
+    settings = {key: options.get(key, default) for key, default in POLICY_DEFAULTS.items()}
     model = settings["embedding_model"]
     max_obstacles = settings["obstacle_max_per_scenario"]
-    max_mechanisms = settings["mechanism_max_per_obstacle"]
+    max_policies = settings["policy_max_per_obstacle"]
     threshold = settings["redundancy_threshold"]
-    k_min = settings["mechanism_k_min"]
-    k_max = settings["mechanism_k_max"]
-    buffer = settings["mechanism_buffer"]
+    k_min = settings["policy_k_min"]
+    k_max = settings["policy_k_max"]
+    buffer = settings["policy_buffer"]
     if not isinstance(model, str) or not model.strip():
         raise ValueError("Invalid Toulmin config: embedding_model must be a nonempty string.")
     if (
-        any(type(value) is not int for value in (max_obstacles, max_mechanisms, k_min, k_max, buffer))
-        or min(max_obstacles, max_mechanisms) < 1 or not 1 <= k_min <= k_max or buffer < 0
+        any(type(value) is not int for value in (max_obstacles, max_policies, k_min, k_max, buffer))
+        or min(max_obstacles, max_policies) < 1 or not 1 <= k_min <= k_max or buffer < 0
     ):
         raise ValueError(
-            "Invalid Toulmin config: mechanism settings must be integers with "
-            "positive obstacle_max_per_scenario and mechanism_max_per_obstacle, 1 <= mechanism_k_min <= mechanism_k_max, "
-            "and mechanism_buffer >= 0."
+            "Invalid Toulmin config: use integer limits with positive obstacle_max_per_scenario and "
+            "policy_max_per_obstacle, 1 <= policy_k_min <= policy_k_max, and policy_buffer >= 0."
         )
     if type(threshold) not in (int, float) or not -1 <= threshold <= 1:
         raise ValueError("Invalid Toulmin config: redundancy_threshold must be a number between -1 and 1.")
@@ -57,7 +60,7 @@ def mechanism_settings(config: dict) -> dict:
 
 
 def _unit_embeddings(vectors: object, count: int) -> list[list[float]]:
-    error = "Mechanism matching received invalid embedding vectors."
+    error = "Policy matching received invalid embedding vectors."
     if not isinstance(vectors, list) or len(vectors) != count:
         raise RAGError(error)
     normalized = []
@@ -158,11 +161,11 @@ def match_catalog(
     enabled: bool,
 ) -> dict:
     model = settings["embedding_model"]
-    k_min = settings["mechanism_k_min"]
-    k_max = settings["mechanism_k_max"]
-    buffer = settings["mechanism_buffer"]
+    k_min = settings["policy_k_min"]
+    k_max = settings["policy_k_max"]
+    buffer = settings["policy_buffer"]
     threshold = settings["redundancy_threshold"]
-    mechanisms = hypotheses["mechanisms"]
+    policies = hypotheses["policies"]
     obstacles = hypotheses["obstacles"]
     obstacle_scenarios = {obstacle["id"]: obstacle["scenario_id"] for obstacle in obstacles}
     candidates: dict[str, dict[str, dict]] = {scenario_id: {} for scenario_id in obstacle_scenarios.values()}
@@ -181,10 +184,10 @@ def match_catalog(
         "warnings": warnings,
     }
     if not enabled:
-        warnings.append("Mechanism matching is disabled by --no-rag or rag.enabled.")
+        warnings.append("Policy matching is disabled by --no-rag or rag.enabled.")
         return report
-    if not mechanisms or not tactics:
-        warnings.append("Mechanism matching requires at least one mechanism and one catalog tactic.")
+    if not policies or not tactics:
+        warnings.append("Policy matching requires at least one policy and one catalog tactic.")
         return report
 
     api_key = configured_value("OPENAI_API_KEY", artifacts_dir.parent)
@@ -204,31 +207,31 @@ def match_catalog(
                 _write_cache(cache_path, cache_key, embeddings)
             except OSError:
                 warnings.append("Could not write the catalog embeddings cache.")
-        queries = [hypothesis["description"] for hypothesis in (*mechanisms, *obstacles)]
+        queries = [hypothesis["description"] for hypothesis in (*policies, *obstacles)]
         query_vectors = _unit_embeddings(embedder.embed(queries, model=model), len(queries))
         if len(query_vectors[0]) != len(catalog_vectors[0]):
-            raise RAGError("Mechanism and catalog embeddings have different dimensions.")
+            raise RAGError("Policy and catalog embeddings have different dimensions.")
     except RAGError as exc:
         report["status"] = "error"
         warnings.append(str(exc))
         return report
 
-    mechanism_vectors = query_vectors[:len(mechanisms)]
-    obstacle_vectors = query_vectors[len(mechanisms):]
+    policy_vectors = query_vectors[:len(policies)]
+    obstacle_vectors = query_vectors[len(policies):]
     report["redundancy_warnings"] = [
         *_redundancy_warnings("obstacle", obstacles, obstacle_vectors, "scenario_id", threshold),
-        *_redundancy_warnings("mechanism", mechanisms, mechanism_vectors, "obstacle_id", threshold),
+        *_redundancy_warnings("policy", policies, policy_vectors, "obstacle_id", threshold),
     ]
-    for mechanism, vector in zip(mechanisms, mechanism_vectors):
-        obstacle_id = mechanism["obstacle_id"]
+    for policy, vector in zip(policies, policy_vectors):
+        obstacle_id = policy["obstacle_id"]
         ranked = _rank_tactics(vector, catalog_vectors, tactics)
         cut_index, largest_gap, selected = _largest_gap_cutoff([score for score, _ in ranked], k_min, k_max, buffer)
         scenario_candidates = candidates[obstacle_scenarios[obstacle_id]]
         for rank, (score, tactic) in enumerate(ranked[:selected], start=1):
-            match_id = f"MM-{len(matches) + 1:02d}"
+            match_id = f"PM-{len(matches) + 1:02d}"
             matches.append({
                 "id": match_id,
-                "mechanism_id": mechanism["id"],
+                "policy_id": policy["id"],
                 "obstacle_id": obstacle_id,
                 "tactic_id": tactic["id"],
                 "score": round(score, 4),
@@ -236,10 +239,10 @@ def match_catalog(
                 "within_cutoff": True,
                 "embedding_model": model,
             })
-            candidate = scenario_candidates.setdefault(tactic["id"], {**tactic, "mechanism_match_ids": []})
-            candidate["mechanism_match_ids"].append(match_id)
+            candidate = scenario_candidates.setdefault(tactic["id"], {**tactic, "policy_match_ids": []})
+            candidate["policy_match_ids"].append(match_id)
         cutoffs.append({
-            "mechanism_id": mechanism["id"],
+            "policy_id": policy["id"],
             "method": "largest_gap",
             "k_min": k_min,
             "k_max": k_max,

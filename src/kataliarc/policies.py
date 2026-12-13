@@ -1,4 +1,4 @@
-"""Validate Toulmin's obstacles, mechanisms, and chosen tactics."""
+"""Validate Toulmin's obstacles, policies, and chosen tactics."""
 from __future__ import annotations
 
 from collections import Counter
@@ -11,6 +11,16 @@ from jsonschema import Draft202012Validator
 _SCHEMAS = Path(__file__).resolve().parent / "resources" / "schemas"
 
 
+def policies_path(artifacts_dir: Path) -> Path:
+    path = artifacts_dir / "policies.json"
+    if not path.exists() and (artifacts_dir / "mechanisms.json").is_file():
+        raise ValueError(
+            "Rename .kataliarc/mechanisms.json to .kataliarc/policies.json and update the array, IDs, "
+            "and references to the policies.schema.json format. Then rerun kataliarc toulmin match."
+        )
+    return path
+
+
 def _schema_errors(data: object, schema: dict, filename: str) -> list[str]:
     return [
         f"{filename}{error.json_path[1:]}: {error.message}"
@@ -18,47 +28,47 @@ def _schema_errors(data: object, schema: dict, filename: str) -> list[str]:
     ]
 
 
-def validate_mechanisms(data: object, scenarios: list[dict], settings: dict) -> list[str]:
-    schema = json.loads((_SCHEMAS / "mechanisms.schema.json").read_text(encoding="utf-8"))
-    errors = _schema_errors(data, schema, "mechanisms.json")
+def validate_policies(data: object, scenarios: list[dict], settings: dict) -> list[str]:
+    schema = json.loads((_SCHEMAS / "policies.schema.json").read_text(encoding="utf-8"))
+    errors = _schema_errors(data, schema, "policies.json")
     if errors:
         return errors
 
     readiness = {scenario["id"]: scenario["scenario_readiness"] for scenario in scenarios}
-    obstacles, mechanisms = data["obstacles"], data["mechanisms"]
+    obstacles, policies = data["obstacles"], data["policies"]
     obstacle_ids = {obstacle["id"] for obstacle in obstacles}
-    for kind, hypotheses in (("obstacle", obstacles), ("mechanism", mechanisms)):
+    for kind, hypotheses in (("obstacle", obstacles), ("policy", policies)):
         errors.extend(
-            f"mechanisms.json: duplicate {kind} ID {hypothesis_id}"
+            f"policies.json: duplicate {kind} ID {hypothesis_id}"
             for hypothesis_id, count in Counter(item["id"] for item in hypotheses).items() if count > 1
         )
 
     for obstacle in obstacles:
         obstacle_id, scenario_id = obstacle["id"], obstacle["scenario_id"]
         if scenario_id not in readiness:
-            errors.append(f"mechanisms.json: {obstacle_id} references unknown scenario {scenario_id}")
+            errors.append(f"policies.json: {obstacle_id} references unknown scenario {scenario_id}")
         elif readiness[scenario_id] == "blocked":
-            errors.append(f"mechanisms.json: {obstacle_id} references blocked scenario {scenario_id}")
-    for mechanism in mechanisms:
-        if mechanism["obstacle_id"] not in obstacle_ids:
-            errors.append(f"mechanisms.json: {mechanism['id']} references unknown obstacle {mechanism['obstacle_id']}")
+            errors.append(f"policies.json: {obstacle_id} references blocked scenario {scenario_id}")
+    for policy in policies:
+        if policy["obstacle_id"] not in obstacle_ids:
+            errors.append(f"policies.json: {policy['id']} references unknown obstacle {policy['obstacle_id']}")
 
     obstacles_per_scenario = Counter(item["scenario_id"] for item in obstacles)
-    mechanisms_per_obstacle = Counter(item["obstacle_id"] for item in mechanisms)
+    policies_per_obstacle = Counter(item["obstacle_id"] for item in policies)
     for kind, parents, counts, maximum in (
         ("obstacles", (sid for sid, status in readiness.items() if status != "blocked"),
          obstacles_per_scenario, settings["obstacle_max_per_scenario"]),
-        ("mechanisms", sorted(obstacle_ids), mechanisms_per_obstacle, settings["mechanism_max_per_obstacle"]),
+        ("policies", sorted(obstacle_ids), policies_per_obstacle, settings["policy_max_per_obstacle"]),
     ):
         errors.extend(
-            f"mechanisms.json: {parent} requires 1 to {maximum} {kind}, found {counts[parent]}"
+            f"policies.json: {parent} requires 1 to {maximum} {kind}, found {counts[parent]}"
             for parent in parents if not 1 <= counts[parent] <= maximum
         )
     return errors
 
 
-def mechanisms_sha256(hypotheses: dict) -> str:
-    data = {key: hypotheses[key] for key in ("obstacles", "mechanisms")}
+def policies_sha256(hypotheses: dict) -> str:
+    data = {key: hypotheses[key] for key in ("obstacles", "policies")}
     encoded = json.dumps(data, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -77,7 +87,7 @@ def _redundancy_errors(resolutions: list[dict], warnings: list[dict], retained_i
     for warning in warnings:
         ids = warning.get("ids") if isinstance(warning, dict) else None
         if not isinstance(ids, list) or len(ids) != 2 or any(not isinstance(item, str) for item in ids) or ids[0] == ids[1]:
-            errors.append("mechanism-matches.json: a redundancy warning requires two distinct IDs")
+            errors.append("policy-matches.json: a redundancy warning requires two distinct IDs")
         else:
             expected.add(tuple(sorted(ids)))
     resolved = set()
@@ -99,36 +109,36 @@ def _redundancy_errors(resolutions: list[dict], warnings: list[dict], retained_i
 
 
 def _catalog_origin_errors(
-    tactic_id: str, match_ids: list[str], realized: set[str], matches: dict, mechanism_obstacles: dict[str, str],
+    tactic_id: str, match_ids: list[str], satisfied: set[str], matches: dict, policy_obstacles: dict[str, str],
 ) -> list[str]:
-    matched_mechanisms = set()
+    matched_policies = set()
     errors = []
     for match_id in match_ids:
         match = matches.get(match_id)
-        mechanism_id = match.get("mechanism_id") if match else None
+        policy_id = match.get("policy_id") if match else None
         if (
-            not isinstance(mechanism_id, str) or mechanism_id not in mechanism_obstacles
+            not isinstance(policy_id, str) or policy_id not in policy_obstacles
             or match.get("tactic_id") != tactic_id
-            or match.get("obstacle_id") != mechanism_obstacles[mechanism_id]
+            or match.get("obstacle_id") != policy_obstacles[policy_id]
         ):
             errors.append(f"tactics.json: {tactic_id} has no current match {match_id}; rerun Toulmin match if needed")
         else:
-            matched_mechanisms.add(mechanism_id)
+            matched_policies.add(policy_id)
     errors.extend(
-        f"tactics.json: {tactic_id} has no current within-cutoff match for realized mechanism {mechanism_id}"
-        for mechanism_id in sorted(realized - matched_mechanisms)
+        f"tactics.json: {tactic_id} has no current within-cutoff match for satisfied policy {policy_id}"
+        for policy_id in sorted(satisfied - matched_policies)
     )
     return errors
 
 
-def validate_mechanism_coverage(tactics: dict, hypotheses: dict, report: dict) -> list[str]:
+def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> list[str]:
     schema = json.loads((_SCHEMAS / "tactics.schema.json").read_text(encoding="utf-8"))
     # The CLI already validates scenario arguments and the other tactics.json sections.
     coverage_schema = {
         **{key: schema[key] for key in ("type", "$defs", "if", "then")},
         "properties": {
             key: schema["properties"][key] for key in (
-                "tactics", "alternatives", "discarded_mechanisms", "discarded_obstacles", "redundancy_resolutions",
+                "tactics", "alternatives", "discarded_policies", "discarded_obstacles", "redundancy_resolutions",
             )
         },
     }
@@ -136,30 +146,30 @@ def validate_mechanism_coverage(tactics: dict, hypotheses: dict, report: dict) -
     if errors:
         return errors
 
-    if report and report.get("mechanisms_sha256") != mechanisms_sha256(hypotheses):
-        return ["mechanism-matches.json: hypotheses changed; rerun Toulmin match to get current matches and redundancy warnings"]
+    if report and report.get("policies_sha256") != policies_sha256(hypotheses):
+        return ["policy-matches.json: hypotheses changed; rerun Toulmin match to get current matches and redundancy warnings"]
 
     obstacle_ids = {obstacle["id"] for obstacle in hypotheses["obstacles"]}
-    mechanism_obstacles = {mechanism["id"]: mechanism["obstacle_id"] for mechanism in hypotheses["mechanisms"]}
+    policy_obstacles = {policy["id"]: policy["obstacle_id"] for policy in hypotheses["policies"]}
     discarded_obstacles, obstacle_errors = _recorded_discards(
         tactics.get("discarded_obstacles", []), "obstacle_id", obstacle_ids,
     )
-    discarded_mechanisms, mechanism_errors = _recorded_discards(
-        tactics.get("discarded_mechanisms", []), "mechanism_id", set(mechanism_obstacles),
+    discarded_policies, policy_errors = _recorded_discards(
+        tactics.get("discarded_policies", []), "policy_id", set(policy_obstacles),
     )
-    errors.extend(obstacle_errors + mechanism_errors)
+    errors.extend(obstacle_errors + policy_errors)
     retained_obstacles = obstacle_ids - discarded_obstacles
-    retained_mechanisms = {
-        mid: obstacle_id for mid, obstacle_id in mechanism_obstacles.items()
-        if mid not in discarded_mechanisms and obstacle_id in retained_obstacles
+    retained_policies = {
+        pid: obstacle_id for pid, obstacle_id in policy_obstacles.items()
+        if pid not in discarded_policies and obstacle_id in retained_obstacles
     }
     errors.extend(
-        f"tactics.json: retained obstacle {obstacle_id} needs at least one retained mechanism"
-        for obstacle_id in sorted(retained_obstacles - set(retained_mechanisms.values()))
+        f"tactics.json: retained obstacle {obstacle_id} needs at least one retained policy"
+        for obstacle_id in sorted(retained_obstacles - set(retained_policies.values()))
     )
     errors.extend(_redundancy_errors(
         tactics.get("redundancy_resolutions", []),
-        report.get("redundancy_warnings", []), retained_obstacles | retained_mechanisms.keys(),
+        report.get("redundancy_warnings", []), retained_obstacles | retained_policies.keys(),
     ))
 
     matches = {}
@@ -170,7 +180,7 @@ def validate_mechanism_coverage(tactics: dict, hypotheses: dict, report: dict) -
         }
 
     obstacles_by_tactic: dict[str, set[str]] = {}
-    realized_by: dict[str, str] = {}
+    satisfied_by: dict[str, str] = {}
     for tactic in tactics.get("tactics", []):
         tactic_id = tactic.get("id")
         if not isinstance(tactic_id, str) or not tactic_id.strip():
@@ -181,26 +191,26 @@ def validate_mechanism_coverage(tactics: dict, hypotheses: dict, report: dict) -
         obstacles_by_tactic[tactic_id] = set()
         origin = tactic.get("candidate_origin")
         if origin is None:
-            errors.append(f"tactics.json: {tactic_id} needs candidate_origin and realizes_mechanism_ids")
+            errors.append(f"tactics.json: {tactic_id} needs candidate_origin and satisfies_policy_ids")
             continue
-        realized = set(tactic["realizes_mechanism_ids"])
-        if origin["match_type"] == "mechanism":
+        satisfied = set(tactic["satisfies_policy_ids"])
+        if origin["match_type"] == "policy":
             errors.extend(_catalog_origin_errors(
-                tactic_id, origin["mechanism_match_ids"], realized, matches, mechanism_obstacles,
+                tactic_id, origin["policy_match_ids"], satisfied, matches, policy_obstacles,
             ))
-        elif "mechanism_id" in origin and origin["mechanism_id"] not in realized:
-            errors.append(f"tactics.json: {tactic_id} candidate_origin.mechanism_id must be one of its realized mechanisms")
-        for mechanism_id in sorted(realized):
-            if mechanism_id not in retained_mechanisms:
-                errors.append(f"tactics.json: {tactic_id} realizes unknown or discarded mechanism {mechanism_id}")
+        elif "policy_id" in origin and origin["policy_id"] not in satisfied:
+            errors.append(f"tactics.json: {tactic_id} candidate_origin.policy_id must be one of its satisfied policies")
+        for policy_id in sorted(satisfied):
+            if policy_id not in retained_policies:
+                errors.append(f"tactics.json: {tactic_id} satisfies unknown or discarded policy {policy_id}")
                 continue
-            chosen = realized_by.setdefault(mechanism_id, tactic_id)
+            chosen = satisfied_by.setdefault(policy_id, tactic_id)
             if chosen != tactic_id:
-                errors.append(f"tactics.json: {mechanism_id} is claimed by both {chosen} and {tactic_id}")
-            obstacles_by_tactic[tactic_id].add(retained_mechanisms[mechanism_id])
+                errors.append(f"tactics.json: {policy_id} is claimed by both {chosen} and {tactic_id}")
+            obstacles_by_tactic[tactic_id].add(retained_policies[policy_id])
     errors.extend(
-        f"tactics.json: retained mechanism {mechanism_id} must be realized by a tactic or discarded"
-        for mechanism_id in sorted(retained_mechanisms.keys() - realized_by.keys())
+        f"tactics.json: retained policy {policy_id} must be satisfied by a tactic or discarded"
+        for policy_id in sorted(retained_policies.keys() - satisfied_by.keys())
     )
 
     for alternative in tactics.get("alternatives", []):
