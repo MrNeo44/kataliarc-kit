@@ -62,10 +62,20 @@ def mock_embeddings(monkeypatch):
     return install
 
 
-def mechanism(index, description="Move writes to a healthy replica.", scenario_id="QS-02"):
+def obstacle(index, description="The current replica stops accepting writes.", scenario_id="QS-02"):
+    return {
+        "id": f"OBS-{index:02d}",
+        "scenario_id": scenario_id,
+        "description": description,
+        "evidence_status": "inferencia/hipótesis",
+        "provenance": "agent",
+    }
+
+
+def mechanism(index, description="Move writes to a healthy replica.", obstacle_id="OBS-01"):
     return {
         "id": f"MEC-{index:02d}",
-        "scenario_id": scenario_id,
+        "obstacle_id": obstacle_id,
         "description": description,
         "evidence_status": "inferencia/hipótesis",
         "provenance": "agent",
@@ -76,7 +86,14 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
-def mechanism_project(tmp_path, mechanisms=None):
+def hypotheses(mechanisms=None, obstacles=None):
+    return {
+        "obstacles": obstacles if obstacles is not None else [obstacle(1)],
+        "mechanisms": mechanisms if mechanisms is not None else [mechanism(1)],
+    }
+
+
+def mechanism_project(tmp_path, mechanisms=None, obstacles=None):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir(exist_ok=True)
     write_json(artifacts / "context.json", {
@@ -89,7 +106,7 @@ def mechanism_project(tmp_path, mechanisms=None):
             "mandatory": False,
         }],
     })
-    write_json(artifacts / "mechanisms.json", {"mechanisms": mechanisms if mechanisms is not None else [mechanism(1)]})
+    write_json(artifacts / "mechanisms.json", hypotheses(mechanisms, obstacles))
     return artifacts
 
 
@@ -126,8 +143,9 @@ def test_toulmin_retrieves_adrs_in_two_steps_and_preserves_provenance(tmp_path, 
 
 
 def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock_embeddings):
-    mechanisms = [mechanism(1), mechanism(2, "Fence the failed replica.")]
-    artifacts = mechanism_project(tmp_path, mechanisms)
+    mechanisms = [mechanism(1), mechanism(2, "Fence the failed replica.", "OBS-02")]
+    obstacles = [obstacle(1), obstacle(2, "Both replicas attempt to accept writes.")]
+    artifacts = mechanism_project(tmp_path, mechanisms, obstacles)
     context_path = artifacts / "context.json"
     context = json.loads(context_path.read_text(encoding="utf-8"))
     context["business_requirements"] = [{"id": "BR-01", "critical": True, "evidence_status": "desconocida"}]
@@ -149,16 +167,46 @@ def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock
     assert result["catalog_sha256"] == hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     assert [request["input"] for request in requests] == [
         [near["mechanism"], tied["mechanism"], first["mechanism"]],
-        [item["description"] for item in mechanisms],
+        [item["description"] for item in mechanisms + obstacles],
     ]
     assert result["text_fields"] == ["mechanism"]
     assert [cutoff["selected"] for cutoff in result["cutoffs"]] == [3, 3]
     assert [match["tactic_id"] for match in result["matches"]] == ["T-01", "T-02", "T-03"] * 2
+    assert [match["obstacle_id"] for match in result["matches"]] == ["OBS-01"] * 3 + ["OBS-02"] * 3
     assert result["candidates_by_scenario"] == {"QS-02": [
         {**first, "mechanism_match_ids": ["MM-01", "MM-04"]},
         {**tied, "mechanism_match_ids": ["MM-02", "MM-05"]},
         {**near, "mechanism_match_ids": ["MM-03", "MM-06"]},
     ]}
+
+
+@pytest.mark.parametrize(("threshold", "expected"), [
+    (0.90, [
+        {"kind": "obstacle", "ids": ["OBS-01", "OBS-02"], "score": 0.9},
+        {"kind": "mechanism", "ids": ["MEC-01", "MEC-02"], "score": 0.9},
+    ]),
+    (0.901, []),
+])
+def test_redundancy_checks_only_siblings_with_inclusive_threshold(tmp_path, mock_embeddings, threshold, expected):
+    obstacles = [obstacle(i, f"Obstacle {i}", "QS-02" if i < 4 else "QS-03") for i in range(1, 5)]
+    mechanisms = [
+        mechanism(i, f"Mechanism {i}", f"OBS-{parent:02d}") for i, parent in enumerate([1, 1, 1, 2, 3, 4], start=1)
+    ]
+    artifacts = mechanism_project(tmp_path, mechanisms, obstacles)
+    context_path = artifacts / "context.json"
+    context = json.loads(context_path.read_text(encoding="utf-8"))
+    context["quality_scenarios"].append({"id": "QS-03", "description": "Another simulated scenario"})
+    write_json(context_path, context)
+    same, near, distinct = [1, 0, 0], [0.9, math.sqrt(1 - 0.9**2), 0], [0, 0, 1]
+    vectors = dict(zip(
+        [item["description"] for item in obstacles + mechanisms],
+        [same, near, distinct, same, same, near, distinct, same, distinct, near],
+    ))
+    requests = mock_embeddings(lambda desc: vectors.get(desc, distinct))
+    report = build_mechanism_matches(artifacts, {"toulmin": {"redundancy_threshold": threshold}})
+    assert report["redundancy_threshold"] == threshold
+    assert report["redundancy_warnings"] == expected
+    assert requests[-1]["input"] == [item["description"] for item in mechanisms + obstacles]
 
 
 @pytest.mark.parametrize(("scores", "options", "cut_index", "largest_gap", "selected"), [
@@ -180,7 +228,7 @@ def test_mechanism_cutoff_records_all_scores_and_emits_only_selected_matches(
     write_json(catalog_path, {"source": {}, "tactics": tactics})
 
     def vector_for(text):
-        if text == mechanism(1)["description"]:
+        if text not in scores_by_id:
             return [1, 0]
         score = scores_by_id[text]
         return [score, math.sqrt(1 - score * score)]
@@ -196,7 +244,7 @@ def test_mechanism_cutoff_records_all_scores_and_emits_only_selected_matches(
     }]
     assert report["matches"] == [
         {
-            "id": f"MM-{rank:02d}", "mechanism_id": "MEC-01", "tactic_id": item["id"],
+            "id": f"MM-{rank:02d}", "mechanism_id": "MEC-01", "obstacle_id": "OBS-01", "tactic_id": item["id"],
             "score": item["score"], "rank": rank, "within_cutoff": True, "embedding_model": "text-embedding-3-small",
         }
         for rank, item in enumerate(expected_scores[:selected], start=1)
@@ -211,7 +259,11 @@ def test_mechanism_cutoff_records_all_scores_and_emits_only_selected_matches(
     {"mechanism_k_max": True},
     {"mechanism_buffer": -1},
     {"mechanism_buffer": 1.5},
-    {"mechanism_max_per_scenario": 0},
+    {"obstacle_max_per_scenario": 0},
+    {"mechanism_max_per_obstacle": 0},
+    {"mechanism_max_per_obstacle": True},
+    {"redundancy_threshold": "0.9"},
+    {"redundancy_threshold": 1.01},
     {"embedding_model": ""},
 ])
 def test_invalid_mechanism_config_is_rejected_before_embedding(tmp_path, monkeypatch, options):
@@ -222,22 +274,39 @@ def test_invalid_mechanism_config_is_rejected_before_embedding(tmp_path, monkeyp
         build_mechanism_matches(artifacts, {"toulmin": options})
 
 
-@pytest.mark.parametrize(("items", "maximum", "message"), [
-    ([], 1, "requires 1 to 1 mechanisms"),
-    ([mechanism(1), mechanism(2)], 1, "found 2"),
-    ([mechanism(1, scenario_id="QS-99")], 5, "unknown scenario QS-99"),
-    ([mechanism(1), mechanism(1)], 5, "duplicate mechanism ID MEC-01"),
-    ([{**mechanism(1), "evidence_status": "documentada"}], 5, "inferencia/hipótesis"),
-    ([{**mechanism(1), "provenance": "user"}], 5, "agent"),
-    ([mechanism(1, description="  ")], 5, ".description"),
-    ([{**mechanism(1), "id": "MEC-1"}], 5, ".id"),
+@pytest.mark.parametrize(("items", "options", "message"), [
+    (hypotheses(obstacles=[]), {}, "QS-02 requires 1 to 4 obstacles"),
+    (hypotheses(obstacles=[obstacle(1), obstacle(2)]), {"obstacle_max_per_scenario": 1}, "QS-02 requires 1 to 1 obstacles, found 2"),
+    (hypotheses(mechanisms=[]), {}, "OBS-01 requires 1 to 3 mechanisms"),
+    (hypotheses([mechanism(1), mechanism(2)]), {"mechanism_max_per_obstacle": 1}, "OBS-01 requires 1 to 1 mechanisms, found 2"),
+    (hypotheses(obstacles=[obstacle(1, scenario_id="QS-99")]), {}, "unknown scenario QS-99"),
+    (hypotheses([mechanism(1, obstacle_id="OBS-99")]), {}, "unknown obstacle OBS-99"),
+    (hypotheses(obstacles=[obstacle(1), obstacle(1)]), {}, "duplicate obstacle ID OBS-01"),
+    (hypotheses([mechanism(1), mechanism(1)]), {}, "duplicate mechanism ID MEC-01"),
+    (hypotheses([{**mechanism(1), "evidence_status": "documentada"}]), {}, "inferencia/hipótesis"),
+    (hypotheses(obstacles=[{**obstacle(1), "provenance": "user"}]), {}, "agent"),
+    (hypotheses([mechanism(1, description="  ")]), {}, ".description"),
+    (hypotheses([{**mechanism(1), "id": "MEC-1"}]), {}, ".id"),
+    ({"mechanisms": [mechanism(1)]}, {}, "'obstacles' is a required property"),
 ])
-def test_match_validates_mechanisms_before_retrieval(tmp_path, monkeypatch, items, maximum, message):
-    artifacts = mechanism_project(tmp_path, items)
+def test_match_validates_hypotheses_before_retrieval(tmp_path, monkeypatch, items, options, message):
+    artifacts = mechanism_project(tmp_path)
+    write_json(artifacts / "mechanisms.json", items)
     monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
     monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("Invalid hypotheses skip embeddings"))
     with pytest.raises(ValueError, match=message):
-        build_mechanism_matches(artifacts, {"toulmin": {"mechanism_max_per_scenario": maximum}})
+        build_mechanism_matches(artifacts, {"toulmin": options})
+
+
+@pytest.mark.parametrize(("explicit", "expected"), [({}, 2), ({"obstacle_max_per_scenario": 4}, 4)])
+def test_legacy_per_scenario_limit_warns_and_aliases_the_obstacle_limit(tmp_path, explicit, expected):
+    artifacts = mechanism_project(tmp_path)
+    config = {"rag": {"enabled": False}, "toulmin": {"mechanism_max_per_scenario": 2, **explicit}}
+    with pytest.warns(FutureWarning, match="mechanism_max_per_scenario is deprecated"):
+        selection = build_toulmin_input(artifacts, tmp_path, config)["mechanism_selection"]
+    assert selection["obstacle_max_per_scenario"] == expected
+    assert selection["mechanism_max_per_obstacle"] == 3
+    assert "mechanism_max_per_scenario" not in selection
 
 
 def test_iso_25010_attributes_are_normalized_for_scenario_metadata():
@@ -262,7 +331,7 @@ def test_catalog_embedding_cache_refreshes_when_hash_model_or_text_fields_change
     cache_path = artifacts / "cache" / "catalog-embeddings.json"
 
     build_mechanism_matches(artifacts, config, catalog_path=catalog_path)
-    assert requests[1]["input"] == [mechanism(1)["description"]]
+    assert requests[1]["input"] == [mechanism(1)["description"], obstacle(1)["description"]]
     assert len(requests) == 2
     build_mechanism_matches(artifacts, config, catalog_path=catalog_path)
     assert len(requests) == 3
@@ -300,7 +369,7 @@ def test_match_skips_without_a_key_or_when_rag_is_disabled(tmp_path, monkeypatch
     assert report["candidates_by_scenario"] == {"QS-02": []}
     assert report["status"] == "skipped"
     assert ("OPENAI_API_KEY" if enabled else "--no-rag") in report["warnings"][0]
-    assert report["matches"] == report["cutoffs"] == report["rag"]["queries"] == []
+    assert report["matches"] == report["cutoffs"] == report["redundancy_warnings"] == report["rag"]["queries"] == []
 
 
 def test_embedding_failure_preserves_scenario_adr_retrieval(tmp_path, monkeypatch):
@@ -328,23 +397,28 @@ def test_tactics_schema_validates_origins_and_requires_coverage_for_new_alternat
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
     legacy = {"id": "T-01", "name": "Hypothetical tactic"}
-    derived = {"match_type": "derived", "mechanism_id": "MEC-02", "justification": "A new mechanism is required."}
+    derived = {"match_type": "derived", "justification": "The hypothetical tactic realizes both mechanisms."}
     matched = {"match_type": "mechanism", "mechanism_match_ids": ["MM-01", "MM-02"]}
-    valid_tactics = [legacy, {**legacy, "candidate_origin": matched}, {**legacy, "candidate_origin": derived}]
+    proposed = {**legacy, "realizes_mechanism_ids": ["MEC-01", "MEC-02"]}
+    valid_tactics = [legacy, {**proposed, "candidate_origin": matched}, {**proposed, "candidate_origin": derived}]
     example = {**cli.FILES["tactics.json"], "tactics": valid_tactics}
     assert validator.is_valid(example)
     alternative = {"id": "ALT-01", "tactic_ids": ["T-01"]}
     assert not validator.is_valid({**example, "alternatives": [alternative]})
-    alternative["covered_mechanism_ids"] = ["MEC-01", "MEC-02"]
+    alternative["covered_obstacle_ids"] = ["OBS-01", "OBS-02"]
     assert validator.is_valid({**example, "alternatives": [alternative]})
+    assert not validator.is_valid({**example, "tactics": [{**legacy, "candidate_origin": matched}]})
+    assert not validator.is_valid({
+        **example, "tactics": [{**proposed, "candidate_origin": matched, "realizes_mechanism_ids": []}],
+    })
     for origin in (
         None, {"match_type": "semantic", "score": 0.8},
         {"match_type": "mechanism", "mechanism_match_ids": []},
         {"match_type": "mechanism", "mechanism_match_ids": ["MM-01", "MM-01"]},
-        {"match_type": "derived", "justification": "No mechanism ID."},
+        {"match_type": "derived"},
         {**derived, "justification": "  "},
     ):
-        assert not validator.is_valid({**example, "tactics": [{**legacy, "candidate_origin": origin}]})
+        assert not validator.is_valid({**example, "tactics": [{**proposed, "candidate_origin": origin}]})
 
 
 def test_bass_catalog_covers_tactic_figures_and_resolves_attributes():
@@ -433,21 +507,23 @@ def test_vector_store_adapter_posts_to_search_endpoint_with_bounded_request():
     assert "secret" not in json.dumps(result)
 
 
-@pytest.mark.parametrize(("language", "no_repeat_questions", "no_restate", "score_rule"), [
+@pytest.mark.parametrize(("language", "no_repeat_questions", "no_restate", "score_rule", "no_boost"), [
     (
         "en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content",
         "After the cutoff, do not use scores to prefer one tactic over another.",
+        "Retrieval by several mechanisms adds no support for a tactic.",
     ),
     (
         "es", "No vuelvas a preguntar al usuario.", "No repitas tácticas del catálogo ni contenido de los ADR",
         "Después del corte, no uses puntuaciones para preferir una táctica sobre otra.",
+        "Recuperar una táctica mediante varios mecanismos no le da más respaldo.",
     ),
 ])
-def test_design_prompt_orders_mechanisms_after_tacit_and_before_adrs(language, no_repeat_questions, no_restate, score_rule):
+def test_design_prompt_orders_obstacles_and_mechanisms_before_adrs(language, no_repeat_questions, no_restate, score_rule, no_boost):
     prompt = build_design_prompt(Path(".kataliarc/toulmin-input.json"), language)
-    steps = re.findall(r"^[a-e]\. .+$", prompt, re.MULTILINE)
-    assert [step[:2] for step in steps] == ["a.", "b.", "c.", "d.", "e."]
-    user_step, model_step, mechanisms_step, review_step, adr_step = steps
+    steps = re.findall(r"^[abde]\. .+$|^c[123]\. .+$", prompt, re.MULTILINE)
+    assert [step.split(".", 1)[0] for step in steps] == ["a", "b", "c1", "c2", "c3", "d", "e"]
+    user_step, model_step, obstacles_step, mechanisms_step, match_step, review_step, adr_step = steps
     assert all(fragment in user_step for fragment in (
         "tacit_elicitation", "ProjectExperience (EXP-NN)", "project_context", "solution", "observed_outcome",
         '"user answer during kataliarc toulmin design"', '"inferencia/hipótesis"', "not_elicited", no_repeat_questions,
@@ -455,16 +531,18 @@ def test_design_prompt_orders_mechanisms_after_tacit_and_before_adrs(language, n
     assert all(fragment in model_step for fragment in (
         "ExpertHeuristic (HEU-NN)", '"Model knowledge with no citable source"', '"inferencia/hipótesis"', no_restate,
     ))
+    assert "obstacle_max_per_scenario" in obstacles_step
     assert all(fragment in mechanisms_step for fragment in (
-        "mechanism_max_per_scenario", "mechanisms.json", "kataliarc toulmin match", "--no-rag", "MEC-NN",
+        "mechanism_max_per_obstacle", "mechanisms.json", "OBS-NN", "MEC-NN",
     ))
+    assert all(fragment in match_step for fragment in ("kataliarc toulmin match", "--no-rag", "redundancy_resolutions"))
     assert "mechanism-matches.json" in review_step
-    assert "discarded_mechanisms" in review_step
+    assert all(fragment in review_step for fragment in ("discarded_mechanisms", "discarded_obstacles", no_boost))
     assert all(fragment in adr_step for fragment in ("rag.results", "toulmin-input.json", "mechanism-matches.json"))
     assert "candidate_tactics_by_scenario" not in prompt
     assert all(fragment in prompt for fragment in (
         "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs", "candidate_origin", "derived",
-        "mechanism_match_ids", "covered_mechanism_ids", "→", score_rule,
+        "mechanism_match_ids", "realizes_mechanism_ids", "covered_obstacle_ids", "→", score_rule,
     ))
 
 
@@ -494,7 +572,7 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
         def run(self, agent, prompt, cwd):
             package = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
             calls.append((agent, prompt, cwd, package, len(requests)))
-            write_json(artifacts / "mechanisms.json", {"mechanisms": [mechanism(1)]})
+            write_json(artifacts / "mechanisms.json", hypotheses())
             assert cli.toulmin_match() == 0
             return ProviderResult()
 
@@ -507,7 +585,9 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
     assert package["mechanism_selection"] == {
         "status": "pending",
         "embedding_model": "text-embedding-3-small",
-        "mechanism_max_per_scenario": 5,
+        "obstacle_max_per_scenario": 4,
+        "mechanism_max_per_obstacle": 3,
+        "redundancy_threshold": 0.90,
         "mechanism_k_min": 1,
         "mechanism_k_max": 5,
         "mechanism_buffer": 1,
@@ -564,7 +644,7 @@ def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkey
     assert scenario["evidence_status"] == "documentada"
     assert data["rag"]["queries"] == []
     assert "tactic_catalog" not in data
-    write_json(artifacts / "mechanisms.json", {"mechanisms": [mechanism(1, scenario_id="QS-01")]})
+    write_json(artifacts / "mechanisms.json", hypotheses(obstacles=[obstacle(1, scenario_id="QS-01")]))
     with pytest.raises(ValueError, match="references blocked scenario QS-01"):
         build_mechanism_matches(artifacts, {}, rag_enabled=False)
 
@@ -684,11 +764,11 @@ def test_match_cli_no_rag_writes_skipped_report_without_a_provider(tmp_path, mon
     assert report["matches"] == []
     assert "--no-rag" in capsys.readouterr().err
 
-    write_json(artifacts / "mechanisms.json", {"mechanisms": []})
+    write_json(artifacts / "mechanisms.json", hypotheses(mechanisms=[]))
     with pytest.raises(SystemExit) as invalid:
         cli.main()
     assert invalid.value.code == 2
-    assert "requires 1 to 5 mechanisms" in capsys.readouterr().err
+    assert "requires 1 to 3 mechanisms" in capsys.readouterr().err
     assert output.read_text(encoding="utf-8") == before
 
 
@@ -697,9 +777,11 @@ def test_validate_checks_alternative_coverage_against_members_and_current_matche
 ):
     monkeypatch.chdir(tmp_path)
     cli.init("codex")
-    mechanisms = [mechanism(1), mechanism(2, "Fence the failed replica.")]
-    artifacts = mechanism_project(tmp_path, mechanisms)
-    mock_embeddings(lambda text: [1, 0])
+    mechanisms = [mechanism(1), mechanism(2, "Fence the failed replica.", "OBS-02")]
+    obstacles = [obstacle(1), obstacle(2, "Both replicas try to accept writes.")]
+    data = hypotheses(mechanisms, obstacles)
+    artifacts = mechanism_project(tmp_path, mechanisms, obstacles)
+    mock_embeddings(lambda text: [0, 1] if text == obstacles[1]["description"] else [1, 0])
     assert cli.toulmin_match() == 0
     report = json.loads((artifacts / "mechanism-matches.json").read_text(encoding="utf-8"))
     matched = report["matches"][0]
@@ -707,54 +789,183 @@ def test_validate_checks_alternative_coverage_against_members_and_current_matche
     alternative = {
         "id": "ALT-01",
         "tactic_ids": [matched["tactic_id"], derived],
-        "covered_mechanism_ids": ["MEC-01", "MEC-02"],
+        "covered_obstacle_ids": ["OBS-01", "OBS-02"],
     }
     tactics = {
         **cli.FILES["tactics.json"],
         "tactics": [
-            {"id": matched["tactic_id"], "candidate_origin": {
+            {"id": matched["tactic_id"], "realizes_mechanism_ids": ["MEC-01"], "candidate_origin": {
                 "match_type": "mechanism", "mechanism_match_ids": [matched["id"]],
             }},
-            {"id": derived, "candidate_origin": {
+            {"id": derived, "realizes_mechanism_ids": ["MEC-02"], "candidate_origin": {
                 "match_type": "derived", "mechanism_id": "MEC-02", "justification": "A hypothetical fencing decision.",
             }},
         ],
         "alternatives": [alternative],
     }
-    assert validate_mechanism_coverage(tactics, mechanisms, report) == []
+    assert validate_mechanism_coverage(tactics, data, report) == []
     alternative["tactic_ids"].remove(derived)
-    assert "without a member tactic: MEC-02" in " ".join(validate_mechanism_coverage(tactics, mechanisms, report))
-    alternative["covered_mechanism_ids"].remove("MEC-02")
+    assert "without a member tactic: OBS-02" in " ".join(validate_mechanism_coverage(tactics, data, report))
+    alternative["covered_obstacle_ids"].remove("OBS-02")
     write_json(artifacts / "tactics.json", tactics)
     assert cli.validate() == 1
-    assert "ALT-01 is missing mechanisms: MEC-02" in capsys.readouterr().err
+    assert "ALT-01 is missing obstacles: OBS-02" in capsys.readouterr().err
 
     tactics["tactics"].pop()
-    tactics["discarded_mechanisms"] = [{"mechanism_id": "MEC-02", "justification": "Fencing is covered by the deployment environment."}]
-    assert validate_mechanism_coverage(tactics, mechanisms, report) == []
-    mechanisms[0]["description"] = "Activate a different replica."
-    assert "no current match" in " ".join(validate_mechanism_coverage(tactics, mechanisms, report))
+    tactics["discarded_obstacles"] = [{"obstacle_id": "OBS-02", "justification": "The deployment environment ensures a single writer."}]
+    assert validate_mechanism_coverage(tactics, data, report) == []
+    obstacles[0]["description"] = "A dependency fault prevents the replica from accepting writes."
+    assert "hypotheses changed" in " ".join(validate_mechanism_coverage(tactics, data, report))
 
 
-def test_mechanism_metamodel_and_toulmin_skill_mirror():
+@pytest.fixture
+def reviewed_obstacle_design(tmp_path, mock_embeddings):
+    obstacle_items = [
+        obstacle(1, "llegan demasiadas solicitudes juntas"),
+        obstacle(2, "cada solicitud repite lecturas costosas"),
+    ]
+    mechanisms = [
+        mechanism(1, "limitar cuántas se procesan a la vez"),
+        mechanism(2, "reutilizar el resultado de lecturas recientes", "OBS-02"),
+        mechanism(3, "repartir la carga entre más instancias"),
+    ]
+    data = hypotheses(mechanisms, obstacle_items)
+    artifacts = mechanism_project(tmp_path, mechanisms, obstacle_items)
+    catalog = [
+        {"id": "T-01", "name": "Bound concurrency", "mechanism": "Cap the number of requests processed concurrently."},
+        {"id": "T-02", "name": "Cache reads", "mechanism": "Reuse cached results for repeated reads."},
+        {"id": "T-03", "name": "Distribute load", "mechanism": "Route requests to additional service instances."},
+    ]
+    catalog_path = tmp_path / "catalog.json"
+    write_json(catalog_path, {"source": {}, "tactics": catalog})
+    basis = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
+    vectors = {
+        **{item["description"]: vector for item, vector in zip(obstacle_items, basis)},
+        **{item["description"]: vector for item, vector in zip(mechanisms, basis)},
+        **{tactic["mechanism"]: vector for tactic, vector in zip(catalog, basis)},
+    }
+    mock_embeddings(vectors.__getitem__)
+    report = build_mechanism_matches(artifacts, {}, catalog_path=catalog_path)
+    assert report["redundancy_warnings"] == []
+    write_managed_json(artifacts / "mechanism-matches.json", report)
+    match_ids = {(match["mechanism_id"], match["tactic_id"]): match["id"] for match in report["matches"]}
+    tactics = {
+        **cli.FILES["tactics.json"],
+        "tactics": [
+            {
+                **tactic, "realizes_mechanism_ids": [mechanism["id"]],
+                "candidate_origin": {"match_type": "mechanism", "mechanism_match_ids": [match_ids[mechanism["id"], tactic["id"]]]},
+            }
+            for tactic, mechanism in zip(catalog, mechanisms)
+        ],
+        "alternatives": [
+            {"id": "ALT-01", "tactic_ids": ["T-01", "T-02"], "covered_obstacle_ids": ["OBS-01", "OBS-02"]},
+            {"id": "ALT-02", "tactic_ids": ["T-03", "T-02"], "covered_obstacle_ids": ["OBS-01", "OBS-02"]},
+        ],
+    }
+    write_json(artifacts / "tactics.json", tactics)
+    return tactics, data, report
+
+
+def test_two_alternatives_can_resolve_one_obstacle_with_different_mechanisms(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    assert validate_mechanism_coverage(tactics, data, report) == []
+
+
+def test_one_catalog_tactic_can_realize_two_mechanisms_with_both_matches(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    tactic = tactics["tactics"][0]
+    match = next(m for m in report["matches"] if m["tactic_id"] == "T-01" and m["mechanism_id"] == "MEC-02")
+    tactic["realizes_mechanism_ids"].append("MEC-02")
+    tactics["tactics"] = [tactic]
+    tactics["discarded_mechanisms"] = [{"mechanism_id": "MEC-03", "justification": "No spare instance is available."}]
+    tactics["alternatives"] = [tactics["alternatives"][0]]
+    tactics["alternatives"][0]["tactic_ids"] = ["T-01"]
+    assert "no current within-cutoff match for realized mechanism MEC-02" in " ".join(
+        validate_mechanism_coverage(tactics, data, report)
+    )
+    tactic["candidate_origin"]["mechanism_match_ids"].append(match["id"])
+    assert validate_mechanism_coverage(tactics, data, report) == []
+
+
+def test_two_tactics_cannot_claim_the_same_mechanism(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    tactics["tactics"].append({
+        "id": "T-DERIVED-01", "realizes_mechanism_ids": ["MEC-01"],
+        "candidate_origin": {"match_type": "derived", "justification": "A hypothetical admission rule."},
+    })
+    assert "MEC-01 is claimed by both T-01 and T-DERIVED-01" in " ".join(
+        validate_mechanism_coverage(tactics, data, report)
+    )
+
+
+def test_retained_mechanisms_need_a_tactic_and_retained_obstacles_need_a_mechanism(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    tactics["tactics"].pop()
+    tactics["alternatives"].pop()
+    assert "retained mechanism MEC-03 must be realized by a tactic or discarded" in " ".join(
+        validate_mechanism_coverage(tactics, data, report)
+    )
+    tactics["discarded_mechanisms"] = [{"mechanism_id": "MEC-03", "justification": "No spare instance is available."}]
+    assert validate_mechanism_coverage(tactics, data, report) == []
+    tactics["discarded_mechanisms"].append({"mechanism_id": "MEC-01", "justification": "The queue cannot accept a cap."})
+    tactics["tactics"].pop(0)
+    assert "retained obstacle OBS-01 needs at least one retained mechanism" in " ".join(
+        validate_mechanism_coverage(tactics, data, report)
+    )
+
+
+def test_redundancy_warnings_need_a_unique_resolution(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    report["redundancy_warnings"] = [{"kind": "mechanism", "ids": ["MEC-01", "MEC-03"], "score": 0.9}]
+    assert "unresolved redundancy warning for MEC-01, MEC-03" in " ".join(validate_mechanism_coverage(tactics, data, report))
+    resolution = {"ids": ["MEC-03", "MEC-01"], "action": "kept", "justification": "Concurrency and routing are different controls."}
+    tactics["redundancy_resolutions"] = [resolution]
+    assert validate_mechanism_coverage(tactics, data, report) == []
+    tactics["redundancy_resolutions"].append({**resolution, "ids": ["MEC-01", "MEC-03"]})
+    assert "duplicate redundancy resolution" in " ".join(validate_mechanism_coverage(tactics, data, report))
+    tactics["redundancy_resolutions"].pop()
+    resolution.update(action="merged", justification="Keep the concurrency control as the shared resolution.")
+    assert "still retains both hypotheses" in " ".join(validate_mechanism_coverage(tactics, data, report))
+    tactics["discarded_mechanisms"] = [{"mechanism_id": "MEC-03", "justification": "Merged into MEC-01."}]
+    tactics["tactics"].pop()
+    tactics["alternatives"].pop()
+    assert validate_mechanism_coverage(tactics, data, report) == []
+
+
+def test_obstacle_metamodel_and_skill_mirrors():
     root = Path(__file__).resolve().parents[1]
     package = root / "src/kataliarc"
-    assert (package / "templates/skills/toulmin/SKILL.md").read_bytes() == (
-        root / ".agents/skills/kataliarc-toulmin/SKILL.md"
-    ).read_bytes()
+    for role in ("toulmin", "walton"):
+        assert (package / f"templates/skills/{role}/SKILL.md").read_bytes() == (
+            root / f".agents/skills/kataliarc-{role}/SKILL.md"
+        ).read_bytes()
     domain = json.loads((package / "resources/metamodel/domain.json").read_text(encoding="utf-8"))
-    assert set(domain["entities"]["Mechanism"]["attributes"]) == {
+    assert set(domain["entities"]["Obstacle"]["attributes"]) == {
         "id", "scenario_id", "description", "evidence_status", "provenance",
+    }
+    assert set(domain["entities"]["Mechanism"]["attributes"]) == {
+        "id", "obstacle_id", "description", "evidence_status", "provenance",
     }
     assert set(domain["entities"]["MechanismMatch"]["attributes"]) == {
         "id", "mechanism_id", "tactic_id", "score", "rank", "within_cutoff", "embedding_model",
     }
     assert domain["entities"]["ArchitecturalTactic"]["attributes"]["mechanism"] == "string"
+    assert domain["entities"]["ArchitecturalAlternative"]["attributes"]["covered_obstacle_ids"] == "string[]"
+    diagram = (package / "resources/metamodel/domain.mmd").read_text(encoding="utf-8")
+    alternative_class = re.search(r"(?ms)^  class ArchitecturalAlternative \{\n(.*?)^  }", diagram)
+    assert alternative_class and "+string[] covered_obstacle_ids" in alternative_class[1]
+    assert diagram.count("covered_obstacle_ids") == 1
+    relationships = {(item["from"], item["to"], item["name"]): item for item in domain["relationships"]}
     assert {
-        ("QualityScenario", "Mechanism", "addressed_by"),
+        ("QualityScenario", "Obstacle", "threatened_by"),
+        ("Obstacle", "Mechanism", "resolved_by"),
         ("Mechanism", "MechanismMatch", "has_match"),
         ("MechanismMatch", "ArchitecturalTactic", "points_to"),
-    } <= {(item["from"], item["to"], item["name"]) for item in domain["relationships"]}
+    } <= relationships.keys()
+    assert relationships["Mechanism", "ArchitecturalTactic", "realized_by"]["cardinality"] == {
+        "mechanism": "0..*", "architectural_tactic": "0..1",
+    }
 
 
 def test_role_action_cli_rejects_unmapped_pair():

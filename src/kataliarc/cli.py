@@ -326,16 +326,22 @@ def _context_source_errors(context: dict) -> list[str]:
 def _validate_toulmin_mechanisms(tactics: dict) -> list[str]:
     path = DATA / "mechanisms.json"
     if not path.exists():
-        covers_mechanisms = any(
-            isinstance(item, dict) and "covered_mechanism_ids" in item for item in tactics.get("alternatives", [])
+        covers_hypotheses = any(
+            isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_mechanism_ids" in item)
+            for item in tactics.get("alternatives", [])
         )
         origins = (item.get("candidate_origin") for item in tactics.get("tactics", []) if isinstance(item, dict))
         has_mechanism_origins = any(
             isinstance(origin, dict) and (origin.get("match_type") == "mechanism" or "mechanism_id" in origin)
             for origin in origins
         )
-        if covers_mechanisms or has_mechanism_origins or "discarded_mechanisms" in tactics:
-            return ["tactics.json: mechanism references require mechanisms.json"]
+        has_realizations = any(
+            isinstance(item, dict) and "realizes_mechanism_ids" in item for item in tactics.get("tactics", [])
+        )
+        if covers_hypotheses or has_mechanism_origins or has_realizations or {
+            "discarded_mechanisms", "discarded_obstacles", "redundancy_resolutions",
+        }.intersection(tactics):
+            return ["tactics.json: obstacle and mechanism references require mechanisms.json"]
         return []
     try:
         config_path = DATA / "config.json"
@@ -345,14 +351,16 @@ def _validate_toulmin_mechanisms(tactics: dict) -> list[str]:
         settings = mechanism_settings(config)
         scenarios, _, _ = collect_scenarios(DATA)
         data = load_json(path)
-        errors = validate_mechanisms(data, scenarios, settings["mechanism_max_per_scenario"])
+        errors = validate_mechanisms(data, scenarios, settings)
         if errors:
             return errors
         matches_path = DATA / "mechanism-matches.json"
         report = load_json(matches_path) if matches_path.exists() else {}
-        if not isinstance(report, dict) or not isinstance(report.get("matches", []), list):
-            raise ValueError("mechanism-matches.json: expected an object with a list of matches")
-        return validate_mechanism_coverage(tactics, data["mechanisms"], report)
+        if not isinstance(report, dict) or any(
+            not isinstance(report.get(key, []), list) for key in ("matches", "redundancy_warnings")
+        ):
+            raise ValueError("mechanism-matches.json: expected an object with lists of matches and redundancy warnings")
+        return validate_mechanism_coverage(tactics, data, report)
     except (OSError, ValueError) as exc:
         return [str(exc)]
 
@@ -946,7 +954,10 @@ def toulmin_match(*, rag_enabled: bool = True) -> int:
     except (OSError, ValueError) as exc:
         print(f"Could not match Toulmin mechanisms: {exc}", file=sys.stderr)
         return 2
-    print(f"Mechanism matching: {report['status']} ({len(report['matches'])} matches). Saved {output_path}.")
+    print(
+        f"Mechanism matching: {report['status']} ({len(report['matches'])} matches, "
+        f"{len(report['redundancy_warnings'])} redundancy warnings). Saved {output_path}."
+    )
     for warning in report["warnings"] + report["rag"]["warnings"]:
         print(warning, file=sys.stderr)
     return 0

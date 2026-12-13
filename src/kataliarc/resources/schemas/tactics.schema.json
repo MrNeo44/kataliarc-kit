@@ -3,7 +3,15 @@
     "type": "array",
     "items": {
       "type": "object",
+      "dependentRequired": {
+        "candidate_origin": ["realizes_mechanism_ids"],
+        "realizes_mechanism_ids": ["candidate_origin"]
+      },
       "properties": {
+        "realizes_mechanism_ids": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/mechanism_id"}
+        },
         "candidate_origin": {
           "type": "object",
           "required": ["match_type"],
@@ -19,7 +27,7 @@
           "if": {"properties": {"match_type": {"const": "mechanism"}}},
           "then": {"required": ["mechanism_match_ids"]},
           "else": {
-            "required": ["mechanism_id", "justification"],
+            "required": ["justification"],
             "properties": {"justification": {"pattern": "\\S"}}
           }
         }
@@ -35,8 +43,8 @@
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "tactic_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-        "covered_mechanism_ids": {
-          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/mechanism_id"}
+        "covered_obstacle_ids": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/obstacle_id"}
         }
       }
     }
@@ -51,15 +59,42 @@
         "justification": {"type": "string", "pattern": "\\S"}
       }
     }
+  },
+  "discarded_obstacles": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["obstacle_id", "justification"],
+      "properties": {
+        "obstacle_id": {"$ref": "#/$defs/obstacle_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  },
+  "redundancy_resolutions": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["ids", "action", "justification"],
+      "properties": {
+        "ids": {
+          "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+          "items": {"anyOf": [{"$ref": "#/$defs/obstacle_id"}, {"$ref": "#/$defs/mechanism_id"}]}
+        },
+        "action": {"enum": ["merged", "kept"]},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
   }
 },
 "$defs": {
-  "mechanism_id": {"type": "string", "pattern": "^MEC-[0-9]{2,}$"}
+  "mechanism_id": {"type": "string", "pattern": "^MEC-[0-9]{2,}$"},
+  "obstacle_id": {"type": "string", "pattern": "^OBS-[0-9]{2,}$"}
 },
 "if": {
   "properties": {"tactics": {"contains": {"type": "object", "required": ["candidate_origin"]}}}
 },
 "then": {
-  "properties": {"alternatives": {"items": {"required": ["covered_mechanism_ids"]}}}
+  "properties": {"alternatives": {"items": {"required": ["covered_obstacle_ids"]}}}
 }
 }
