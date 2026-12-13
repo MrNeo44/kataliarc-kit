@@ -1036,6 +1036,18 @@ def test_obstacle_metamodel_and_skill_mirrors():
     }
 
 
+def test_domain_diagram_shows_catalog_mechanism_as_conceptual():
+    diagram = (Path(cli.__file__).parent / "resources/metamodel/domain.mmd").read_text(encoding="utf-8")
+    assert "  class Mechanism {\n    <<conceptual>>\n    +string description\n  }" in diagram
+    assert 'ArchitecturalTactic "1" --> "1" Mechanism : implements' in diagram
+    assert 'ArchitecturalPolicy "0..*" ..> "0..1" Mechanism : satisfied by' in diagram
+    assert (
+        'note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). '
+        "Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; "
+        'not a separate entity in domain.json. Search compares each policy with this text."'
+    ) in diagram
+
+
 def test_retired_policy_identifiers_are_absent_from_source_and_skills():
     root = Path(__file__).resolve().parents[1]
     paths = [
