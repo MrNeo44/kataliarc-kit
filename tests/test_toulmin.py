@@ -11,7 +11,6 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from kataliarc import catalog_search, cli
-from kataliarc.catalog import approve_labels
 from kataliarc.rag import OpenAIEmbedder, OpenAIVectorStoreRetriever
 from kataliarc.toulmin import (
     QUALITY_MODEL,
@@ -140,9 +139,9 @@ def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_sc
     catalog = result["tactic_catalog"]
     actual = catalog["candidate_tactics_by_scenario"]
     assert actual["S1"] == [
-        {**first, "match_type": "semantic", "score": 1.0, "matched_label": None},
-        {**tied, "match_type": "semantic", "score": 1.0, "matched_label": None},
-        {**near, "match_type": "semantic", "score": 0.8944, "matched_label": None},
+        {**first, "match_type": "semantic", "score": 1.0},
+        {**tied, "match_type": "semantic", "score": 1.0},
+        {**near, "match_type": "semantic", "score": 0.8944},
     ]
     assert actual["S2"] == []
     assert result["quality_scenarios"][0]["canonical_quality_attribute"] == "availability"
@@ -151,7 +150,6 @@ def test_semantic_catalog_ranks_full_text_across_attributes_and_skips_blocked_sc
     assert catalog["semantic_search"] == {
         "status": "ok", "model": "text-embedding-3-small",
         "catalog_sha256": hashlib.sha256(catalog_path.read_bytes()).hexdigest(), "top_k": 3, "warnings": [],
-        "labels": {"tactics_with_approved_labels": 0, "total_tactics": 5},
         "cutoffs": [{
             "scenario_id": "S1", "method": "fixed", "k_min": 3, "k_max": 15, "buffer": 2,
             "cut_index": None, "largest_gap": None, "selected": 3,
@@ -251,77 +249,6 @@ def test_invalid_semantic_cutoff_config_reports_error_before_embedding(tmp_path,
     assert search["status"] == "error"
     assert search["cutoffs"] == []
     assert search["warnings"] and "Invalid Toulmin config" in search["warnings"][0]
-
-
-def test_semantic_catalog_uses_approved_labels_and_refreshes_cache_after_approval(tmp_path, mock_embeddings):
-    artifacts = tmp_path / ".kataliarc"
-    artifacts.mkdir()
-    scenario = "A hypothetical service gets a traffic spike."
-    (artifacts / "context.json").write_text(json.dumps({
-        "quality_scenarios": [{"id": "S1", "description": scenario}],
-    }), encoding="utf-8")
-    approved = {
-        "status": "approved", "approved_by": "Reviewer", "approved_at": "2026-12-12",
-        "es": ["muchos usuarios al mismo tiempo", "cola saturada"],
-        "en": ["many users at the same time"],
-    }
-    proposed = {"status": "proposed", "es": ["pico de tráfico"], "en": ["traffic spike"]}
-    tactics = [
-        {"id": "T-01", "name": "Hypothetical request admission", "mechanism": "Limit active work.", "problem_labels": approved},
-        {"id": "T-02", "name": "Hypothetical request buffering", "mechanism": "Queue requests.", "problem_labels": proposed},
-        {"id": "T-03", "name": "Hypothetical recovery", "mechanism": "Restore a replica."},
-    ]
-    catalog_path = tmp_path / "catalog.json"
-    catalog_path.write_text(json.dumps({"source": {}, "tactics": tactics}), encoding="utf-8")
-    vectors = {
-        scenario: [1, 0],
-        "Hypothetical request admission": [3, 4],
-        "Hypothetical request buffering": [4, 3],
-        "Hypothetical recovery": [0, 1],
-        "muchos usuarios al mismo tiempo": [1, 2],
-        "cola saturada": [0, 1],
-        "many users at the same time": [2, 1],
-        "pico de tráfico": [1, 2],
-        "traffic spike": [1, 0],
-    }
-    requests = mock_embeddings(lambda text: vectors[text.splitlines()[0]])
-    cache_path = artifacts / "cache" / "catalog-embeddings.json"
-
-    first = build_toulmin_input(artifacts, tmp_path, {}, catalog_path=catalog_path)["tactic_catalog"]
-    assert first["semantic_search"]["labels"] == {"tactics_with_approved_labels": 1, "total_tactics": 3}
-    assert requests[0]["input"] == [
-        "Hypothetical request admission\nLimit active work.\nmuchos usuarios al mismo tiempo\ncola saturada\nmany users at the same time",
-        "Hypothetical request buffering\nQueue requests.",
-        "Hypothetical recovery\nRestore a replica.",
-        *approved["es"], *approved["en"],
-    ]
-    assert [(item["id"], item["score"], item["matched_label"]) for item in first["candidate_tactics_by_scenario"]["S1"]] == [
-        ("T-02", 0.8, None),
-        ("T-01", 0.6, {"text": "many users at the same time", "lang": "en", "score": 0.8944}),
-        ("T-03", 0.0, None),
-    ]
-    assert "problem_labels" not in first["candidate_tactics_by_scenario"]["S1"][0]
-    cache = json.loads(cache_path.read_text(encoding="utf-8"))
-    assert len(cache["embeddings"]) == 6
-    assert build_toulmin_input(artifacts, tmp_path, {}, catalog_path=catalog_path)["tactic_catalog"] == first
-    assert len(requests) == 3 and requests[-1]["input"] == [scenario]
-
-    proposal = tmp_path / "labels.json"
-    proposal.write_text(json.dumps({"tactics": [{"id": "T-02", "problem_labels": proposed}]}), encoding="utf-8")
-    assert approve_labels(catalog_path, proposal, "Reviewer") == (["T-02"], [])
-    second = build_toulmin_input(artifacts, tmp_path, {}, catalog_path=catalog_path)["tactic_catalog"]
-    assert len(requests) == 5
-    assert requests[3]["input"][1] == "Hypothetical request buffering\nQueue requests.\npico de tráfico\ntraffic spike"
-    assert requests[3]["input"][-2:] == ["pico de tráfico", "traffic spike"]
-    previous_sha = first["semantic_search"]["catalog_sha256"]
-    assert second["semantic_search"]["catalog_sha256"] != previous_sha
-    new_cache = json.loads(cache_path.read_text(encoding="utf-8"))
-    assert new_cache["catalog_sha256"] == second["semantic_search"]["catalog_sha256"]
-    assert len(new_cache["embeddings"]) == 8
-    assert second["semantic_search"]["labels"] == {"tactics_with_approved_labels": 2, "total_tactics": 3}
-    assert second["candidate_tactics_by_scenario"]["S1"][0]["matched_label"] == {
-        "text": "traffic spike", "lang": "en", "score": 1.0,
-    }
 
 
 def test_iso_25010_attributes_are_normalized_for_scenario_metadata():
@@ -562,9 +489,6 @@ def test_design_prompt_orders_tacit_and_explicit_sources(language, no_repeat_que
     assert explicit_step.index("tactic_catalog.candidate_tactics_by_scenario") < explicit_step.index("rag.results")
     assert applicability in explicit_step
     assert empty_search in explicit_step
-    assert explicit_step.index("matched_label") < explicit_step.index("backing")
-    reason = "reason the candidate was retrieved" if language == "en" else "explicar por qué se recuperó la candidata"
-    assert reason in explicit_step
     assert "full_summary" not in prompt
     assert "Candidate selection" not in prompt
     assert "match_type agent" not in design_step

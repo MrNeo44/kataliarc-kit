@@ -8,7 +8,6 @@ import re
 import unicodedata
 from typing import Protocol
 
-from .catalog import load_tactic_catalog as load_tactic_catalog, read_tactic_catalog
 from .catalog_search import search_catalog
 from .models import blocked_scenarios
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
@@ -50,6 +49,20 @@ QUALITY_ALIASES = _quality_aliases(QUALITY_MODEL)
 
 def canonical_attribute(value: object) -> str | None:
     return QUALITY_ALIASES.get(_normal(value))
+
+
+def _read_tactic_catalog(path: Path | None) -> tuple[dict, str]:
+    source = path or Path(__file__).resolve().parent / "resources" / "tactics" / "catalog.json"
+    content = source.read_bytes()
+    data = json.loads(content)
+    if not isinstance(data, dict) or not isinstance(data.get("tactics"), list):
+        raise ValueError(f"Invalid tactic catalog: {source}")
+    return data, hashlib.sha256(content).hexdigest()
+
+
+def load_tactic_catalog(path: Path | None = None) -> dict:
+    catalog, _ = _read_tactic_catalog(path)
+    return catalog
 
 
 def _utility_references(data: object) -> set[str]:
@@ -208,7 +221,7 @@ def build_toulmin_input(
     """Inspect a target repo and prepare catalog and ADR evidence for Toulmin."""
     repository = analyze_repository(repository_path, max_findings=max_findings)
     scenarios, constraints, open_questions = collect_scenarios(artifacts_dir)
-    catalog, catalog_sha256 = read_tactic_catalog(catalog_path)
+    catalog, catalog_sha256 = _read_tactic_catalog(catalog_path)
     tactics = catalog["tactics"]
     designable = [scenario for scenario in scenarios if scenario["scenario_readiness"] != "blocked"]
     candidates, semantic_search = search_catalog(artifacts_dir, scenarios, tactics, catalog_sha256, config)
@@ -353,8 +366,6 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             'evidence_status "inferencia/hipótesis". Do not restate catalog tactics or ADR content in this step.\n'
             "c. Use the semantic candidates in tactic_catalog.candidate_tactics_by_scenario with their scores as the catalog candidates. "
             "A score shows textual similarity, not applicability; justify applicability in the T4 argument. "
-            "When a candidate has matched_label, cite it in the argument's backing as the reason the candidate was retrieved; "
-            "it explains retrieval, not applicability. "
             "If there are no candidates (search skipped or empty), work from project experience, expert heuristics and the retrieved ADR evidence, "
             "or propose a derived tactic through the catalog-admission flow. Then consult the retrieved ADR evidence in rag.results.\n"
             "d. Produce candidate tactics and assembled design alternatives in .kataliarc/tactics.json, "
@@ -387,7 +398,6 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         'evidence_status "inferencia/hipótesis". No repitas tácticas del catálogo ni contenido de los ADR en este paso.\n'
         "c. Usa las candidatas semánticas de tactic_catalog.candidate_tactics_by_scenario con sus puntuaciones como candidatas del catálogo. "
         "La puntuación solo mide la similitud textual. Justifica la aplicabilidad en el argumento de T4. "
-        "Cuando una candidata tenga matched_label, cita esa etiqueta en backing para explicar por qué se recuperó la candidata. "
         "Si la búsqueda se omitió o no produjo candidatas, trabaja con la experiencia de proyectos, las heurísticas expertas y la evidencia "
         "de los ADR recuperados, o propón una táctica derivada mediante el proceso de admisión al catálogo. "
         "Luego consulta la evidencia de los ADR recuperados en rag.results.\n"

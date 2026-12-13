@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 from jsonschema import Draft202012Validator
 
 from .adapters import ADAPTERS, get_adapter
-from .catalog import DEFAULT_LABEL_PROPOSAL, approve_labels, propose_labels, resolve_catalog_path
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
@@ -1113,35 +1112,6 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
         return 2
 
 
-def _catalog_label_action(args: argparse.Namespace) -> int:
-    project = Path.cwd()
-    try:
-        catalog_path = resolve_catalog_path(project, args.catalog)
-        if args.label_action == "propose":
-            config_path = project / ".kataliarc" / "config.json"
-            config = load_json(config_path) if config_path.is_file() else {}
-            if not isinstance(config, dict):
-                raise ValueError(f"{config_path} must contain a JSON object.")
-            agent = config.get("agent", "codex")
-            if not isinstance(agent, str) or agent not in ADAPTERS:
-                raise ValueError(f"{config_path} must name a supported agent provider.")
-            output = (project / args.out).resolve()
-            count = propose_labels(catalog_path, output, agent, args.only)
-            print(f"Wrote problem label proposals for {count} tactics to {output}.")
-        else:
-            updated, skipped = approve_labels(catalog_path, project / args.file, args.approver)
-            print(f"Updated {len(updated)} tactics.")
-            if updated:
-                print("Updated IDs: " + ", ".join(updated))
-            print(f"Skipped {len(skipped)} tactics.")
-            if skipped:
-                print("Skipped IDs: " + ", ".join(skipped))
-    except (OSError, ValueError) as exc:
-        print(f"Could not {args.label_action} catalog labels: {exc}", file=sys.stderr)
-        return 2
-    return 0
-
-
 def build_public_help_parser() -> argparse.ArgumentParser:
     """Build the concise, user-facing help view with standard argparse formatting."""
     parser = argparse.ArgumentParser(
@@ -1155,8 +1125,6 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("pohl elicit", "Recoge contexto y escenarios"),
         ("pohl prioritize", "Organiza prioridades confirmadas"),
         ("toulmin design", "Propone tácticas y alternativas"),
-        ("catalog labels propose", "Propone etiquetas de problemas para revisión humana"),
-        ("catalog labels approve", "Aprueba etiquetas de problemas revisadas"),
         ("walton evaluate", "Evalúa escenarios, alternativas y trade-offs"),
         ("walton review", "Revisa críticamente los argumentos"),
         ("walton decide", "Integra hallazgos y recomienda un resultado"),
@@ -1195,18 +1163,6 @@ def build_parser() -> argparse.ArgumentParser:
     rag_parser = subs.add_parser("rag-test", help="Checks one read-only query against the configured ADR vector store")
     rag_parser.add_argument("--query", default="architecture decision records", help="Search text sent to the vector store")
     rag_parser.add_argument("--max-results", type=int, default=3, help="Maximum results to return (1–5)")
-    catalog_parser = subs.add_parser("catalog", help="Maintain the tactic catalog")
-    catalog_commands = catalog_parser.add_subparsers(dest="catalog_command", required=True)
-    labels = catalog_commands.add_parser("labels", help="Propose and approve tactic problem labels")
-    label_actions = labels.add_subparsers(dest="label_action", required=True)
-    propose = label_actions.add_parser("propose", help="Generate a proposal for human review")
-    propose.add_argument("--catalog", type=Path, help="Tactic catalog JSON file")
-    propose.add_argument("--out", type=Path, default=DEFAULT_LABEL_PROPOSAL, help="Proposal output (default: %(default)s)")
-    propose.add_argument("--only", metavar="ID,ID", help="Comma-separated tactic IDs (default: all)")
-    approve = label_actions.add_parser("approve", help="Apply reviewed problem labels to the catalog")
-    approve.add_argument("--file", type=Path, required=True, metavar="PROPOSAL", help="Reviewed proposal JSON file")
-    approve.add_argument("--approver", required=True, metavar="NAME", help="Name to record with the approval")
-    approve.add_argument("--catalog", type=Path, help="Tactic catalog JSON file")
     doctor_parser = subs.add_parser("doctor", help="Diagnostica la instalación sin modificar archivos")
     doctor_parser.add_argument("--json", action="store_true", dest="as_json", help="Imprime resultados JSON sin color")
     doctor_parser.add_argument("--global", action="store_true", dest="global_scope", help="Diagnostica la instalación de usuario")
@@ -1272,8 +1228,6 @@ def main() -> None:
             result = status()
         elif args.command == "rag-test":
             result = rag_test(args.query, args.max_results)
-        elif args.command == "catalog":
-            result = _catalog_label_action(args)
         elif args.command == "doctor":
             result = run_doctor(Path.home() if args.global_scope else Path.cwd(), as_json=args.as_json)
         elif args.command == "update":

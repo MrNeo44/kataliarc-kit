@@ -289,18 +289,6 @@ Architecture workflow artifacts are written to `.kataliarc/` for review. The cli
 
 `context.json` is the source of truth for quality scenario descriptions and priorities. `utility-tree.json` only groups scenario IDs under quality-attribute branches; it does not repeat descriptions or priority values. `kataliarc validate` checks that each tree reference exists and is grouped under the scenario's attribute.
 
-### Problem labels
-
-Problem labels describe the situations or symptoms a tactic addresses in plain Spanish and English. They add language that a scenario author might use when describing a problem. The approach draws on document expansion and faceted classification for software reuse. [Nogueira et al. (2019), Document Expansion by Query Prediction](https://arxiv.org/abs/1904.08375) and [Prieto-Díaz (1991), Implementing Faceted Classification for Software Reuse](https://doi.org/10.1145/103167.103176).
-
-1. Run `kataliarc catalog labels propose` to ask the configured provider for 3–6 labels per language and tactic. Use `--only ID,ID` for a subset or `--out PATH` to change the default output, `.kataliarc/catalog-labels-proposal.json`. The CLI validates the response and writes a separate proposal file.
-2. Review and edit the proposal. Keep the IDs you want to approve and retain 1–8 distinct labels per language, each at most 80 characters.
-3. Run `kataliarc catalog labels approve --file .kataliarc/catalog-labels-proposal.json --approver "Reviewer Name"`. The CLI records the approver and approval date, writes the catalog atomically, and reports updated and skipped IDs.
-
-Both commands default to the source catalog inside the kit checkout. Pass `--catalog PATH` when running them elsewhere.
-
-Semantic search appends only approved labels to the tactic text and caches their individual embeddings alongside the tactic embeddings. An approval changes the catalog SHA-256 and invalidates that cache. Each selected candidate reports its closest approved label in `matched_label` with the label text, language, and cosine score, or `null` when it has no approved labels. Toulmin cites the label in `backing` to explain retrieval and justifies applicability in T4.
-
 ## Troubleshooting
 
 - **`--agent` is required in a non-interactive terminal:** use `kataliarc init --agent codex` (or `claude`, `gemini`, or `copilot`).
