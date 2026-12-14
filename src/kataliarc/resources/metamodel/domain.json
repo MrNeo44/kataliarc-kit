@@ -206,6 +206,17 @@
         "embedding_model": "string"
       }
     },
+    "ADRMatch": {
+      "description": "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded.",
+      "attributes": {
+        "id": "string",
+        "policy_id": "string",
+        "evidence_id": "string",
+        "score": "number",
+        "rank": "integer",
+        "within_cutoff": "boolean"
+      }
+    },
     "ArchitecturalDriver": {
       "description": "A requirement, quality scenario, or constraint with material influence on architecture decisions.",
       "attributes": {
@@ -611,6 +622,20 @@
       "name": "points_to",
       "cardinality": {"policy_match": "0..*", "architectural_tactic": "1"},
       "meaning": "Each match refers to one catalog tactic."
+    },
+    {
+      "from": "ArchitecturalPolicy",
+      "to": "ADRMatch",
+      "name": "has_adr_match",
+      "cardinality": {"architectural_policy": "1", "adr_match": "0..*"},
+      "meaning": "A policy query records the ranked historical ADR fragments and which passed the cutoff."
+    },
+    {
+      "from": "ADRMatch",
+      "to": "ExplicitArchitecturalKnowledge",
+      "name": "points_to",
+      "cardinality": {"adr_match": "0..*", "explicit_architectural_knowledge": "1"},
+      "meaning": "A match identifies a historical ADR fragment by its evidence ID."
     },
     {
       "from": "ArchitecturalPolicy",

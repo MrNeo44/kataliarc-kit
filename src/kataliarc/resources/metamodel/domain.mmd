@@ -113,6 +113,14 @@ classDiagram
     +boolean within_cutoff
     +string embedding_model
   }
+  class ADRMatch {
+    +string id
+    +string policy_id
+    +string evidence_id
+    +number score
+    +integer rank
+    +boolean within_cutoff
+  }
   class ArchitecturalDriver {
     +string id
     +string description
@@ -343,6 +351,8 @@ classDiagram
   Obstacle "1" --> "1..*" ArchitecturalPolicy : resolved_by
   ArchitecturalPolicy "1" --> "1..*" PolicyMatch : has_match
   PolicyMatch "0..*" --> "1" ArchitecturalTactic : points_to
+  ArchitecturalPolicy "1" --> "0..*" ADRMatch : has_adr_match
+  ADRMatch "0..*" --> "1" ExplicitArchitecturalKnowledge : points_to
   ArchitecturalPolicy "0..*" --> "0..1" ArchitecturalTactic : satisfied_by
   ArchitecturalTactic "1" --> "1" Mechanism : implements
   ArchitecturalPolicy "0..*" ..> "0..1" Mechanism : satisfied by
@@ -394,6 +404,7 @@ classDiagram
   note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies."
   note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions."
   note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
+  note for ADRMatch "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded."
   note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; not a separate entity in domain.json. Search compares each policy with this text."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
   note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."

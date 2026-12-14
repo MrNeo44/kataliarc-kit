@@ -346,7 +346,7 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
         )
         if covers_hypotheses or has_policy_origins or has_policy_assignments or {
             "discarded_mechanisms", "discarded_policies", "discarded_obstacles", "redundancy_resolutions",
-        }.intersection(tactics):
+        }.intersection(tactics) or tactics.get("adr_assessments"):
             return ["tactics.json: obstacle and policy references require policies.json"]
         return []
     try:
@@ -363,9 +363,9 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
         matches_path = DATA / "policy-matches.json"
         report = load_json(matches_path) if matches_path.exists() else {}
         if not isinstance(report, dict) or any(
-            not isinstance(report.get(key, []), list) for key in ("matches", "redundancy_warnings")
+            not isinstance(report.get(key, []), list) for key in ("matches", "redundancy_warnings", "adr_matches", "catalog_tactic_ids")
         ):
-            raise ValueError("policy-matches.json: expected an object with lists of matches and redundancy warnings")
+            raise ValueError("policy-matches.json: expected lists for matches, redundancy warnings, and catalog IDs")
         return validate_policy_coverage(tactics, data, report)
     except (OSError, ValueError) as exc:
         return [str(exc)]
@@ -762,7 +762,7 @@ def run_stage(
             retrieval = input_data["rag"]
             print(
                 f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings. "
-                f"Policy selection: {input_data['policy_selection']['status']}. Scenario ADR retrieval: {retrieval['status']}."
+                f"Policy selection: {input_data['policy_selection']['status']}. ADR retrieval: {retrieval['status']}."
             )
             for warning in retrieval["warnings"]:
                 print(f"RAG warning: {warning}", file=sys.stderr)

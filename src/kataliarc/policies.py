@@ -109,11 +109,12 @@ def _redundancy_errors(resolutions: list[dict], warnings: list[dict], retained_i
 
 
 def _catalog_origin_errors(
-    tactic_id: str, match_ids: list[str], satisfied: set[str], matches: dict, policy_obstacles: dict[str, str],
+    tactic_id: str, origin: dict, satisfied: set[str], matches: dict,
+    policy_obstacles: dict[str, str], adr_links: dict[str, set[str]],
 ) -> list[str]:
     matched_policies = set()
     errors = []
-    for match_id in match_ids:
+    for match_id in origin.get("policy_match_ids", []):
         match = matches.get(match_id)
         policy_id = match.get("policy_id") if match else None
         if (
@@ -124,11 +125,49 @@ def _catalog_origin_errors(
             errors.append(f"tactics.json: {tactic_id} has no current match {match_id}; rerun Toulmin match if needed")
         else:
             matched_policies.add(policy_id)
+    for evidence_id in origin.get("adr_evidence_ids", []):
+        linked_policies = adr_links.get(evidence_id, set())
+        if not linked_policies.intersection(satisfied):
+            errors.append(f"tactics.json: {tactic_id} has no kept ADR assessment for {evidence_id} and a satisfied policy")
+        matched_policies.update(linked_policies)
     errors.extend(
-        f"tactics.json: {tactic_id} has no current within-cutoff match for satisfied policy {policy_id}"
+        f"tactics.json: {tactic_id} has no current within-cutoff match for satisfied policy {policy_id} or kept ADR evidence for it"
         for policy_id in sorted(satisfied - matched_policies)
     )
     return errors
+
+
+def _adr_assessment_links(
+    tactics: dict, policy_ids: set[str], report: dict,
+) -> tuple[dict[str, dict[str, set[str]]], set[str], list[str]]:
+    retrieved = {
+        (match["policy_id"], match["evidence_id"]) for match in report.get("adr_matches", [])
+        if isinstance(match, dict) and match.get("within_cutoff") is True
+        and isinstance(match.get("policy_id"), str) and isinstance(match.get("evidence_id"), str)
+    }
+    tactic_ids = {item["id"] for item in tactics.get("tactics", []) if isinstance(item.get("id"), str)}
+    links: dict[str, dict[str, set[str]]] = {}
+    generalized = set()
+    seen = set()
+    errors = []
+    for entry in tactics.get("adr_assessments", []):
+        policy_id, evidence_id = entry["policy_id"], entry["evidence_id"]
+        pair = (policy_id, evidence_id)
+        if pair in seen:
+            errors.append(f"tactics.json: duplicate ADR assessment for {policy_id} and {evidence_id}")
+        seen.add(pair)
+        tactic_id = entry.get("generalized_to")
+        if policy_id not in policy_ids:
+            errors.append(f"tactics.json: ADR assessment references unknown policy_id {policy_id}")
+        elif pair not in retrieved:
+            errors.append(f"tactics.json: ADR assessment references unknown or excluded evidence_id {evidence_id} for {policy_id}")
+        if tactic_id is not None and tactic_id not in tactic_ids:
+            errors.append(f"tactics.json: ADR assessment generalized_to references unknown tactic {tactic_id}")
+        if entry["status"] == "kept" and policy_id in policy_ids and pair in retrieved and tactic_id in tactic_ids:
+            generalized.add(tactic_id)
+            if entry["relation"] in ("supports", "warns"):
+                links.setdefault(tactic_id, {}).setdefault(evidence_id, set()).add(policy_id)
+    return links, generalized, errors
 
 
 def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> list[str]:
@@ -139,6 +178,7 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
         "properties": {
             key: schema["properties"][key] for key in (
                 "tactics", "alternatives", "discarded_policies", "discarded_obstacles", "redundancy_resolutions",
+                "adr_assessments",
             )
         },
     }
@@ -151,6 +191,9 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
 
     obstacle_ids = {obstacle["id"] for obstacle in hypotheses["obstacles"]}
     policy_obstacles = {policy["id"]: policy["obstacle_id"] for policy in hypotheses["policies"]}
+    adr_links, generalized, adr_errors = _adr_assessment_links(tactics, set(policy_obstacles), report)
+    errors.extend(adr_errors)
+    catalog_ids = {tactic_id for tactic_id in report.get("catalog_tactic_ids", []) if isinstance(tactic_id, str)}
     discarded_obstacles, obstacle_errors = _recorded_discards(
         tactics.get("discarded_obstacles", []), "obstacle_id", obstacle_ids,
     )
@@ -180,6 +223,7 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
         }
 
     obstacles_by_tactic: dict[str, set[str]] = {}
+    evidence_only_tactics = set()
     satisfied_by: dict[str, str] = {}
     for tactic in tactics.get("tactics", []):
         tactic_id = tactic.get("id")
@@ -191,12 +235,16 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
         obstacles_by_tactic[tactic_id] = set()
         origin = tactic.get("candidate_origin")
         if origin is None:
-            errors.append(f"tactics.json: {tactic_id} needs candidate_origin and satisfies_policy_ids")
+            if tactic_id in generalized:
+                evidence_only_tactics.add(tactic_id)
+            else:
+                errors.append(f"tactics.json: {tactic_id} needs candidate_origin and satisfies_policy_ids")
             continue
         satisfied = set(tactic["satisfies_policy_ids"])
         if origin["match_type"] == "policy":
             errors.extend(_catalog_origin_errors(
-                tactic_id, origin["policy_match_ids"], satisfied, matches, policy_obstacles,
+                tactic_id, origin, satisfied, matches, policy_obstacles,
+                adr_links.get(tactic_id, {}) if tactic_id in catalog_ids else {},
             ))
         elif "policy_id" in origin and origin["policy_id"] not in satisfied:
             errors.append(f"tactics.json: {tactic_id} candidate_origin.policy_id must be one of its satisfied policies")
@@ -215,6 +263,9 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
 
     for alternative in tactics.get("alternatives", []):
         alternative_id = alternative["id"]
+        members = alternative.get("tactic_ids", [])
+        for tactic_id in sorted(evidence_only_tactics.intersection(members)):
+            errors.append(f"tactics.json: {alternative_id} uses {tactic_id} without a chosen policy assignment")
         if "covered_obstacle_ids" not in alternative:
             errors.append(f"tactics.json: {alternative_id} needs covered_obstacle_ids")
         declared = set(alternative.get("covered_obstacle_ids", []))
@@ -222,7 +273,7 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
             errors.append(f"tactics.json: {alternative_id} is missing obstacles: {', '.join(sorted(retained_obstacles - declared))}")
         if declared - retained_obstacles:
             errors.append(f"tactics.json: {alternative_id} lists unknown or discarded obstacles: {', '.join(sorted(declared - retained_obstacles))}")
-        covered = set().union(*(obstacles_by_tactic.get(tactic_id, set()) for tactic_id in alternative.get("tactic_ids", [])))
+        covered = set().union(*(obstacles_by_tactic.get(tactic_id, set()) for tactic_id in members))
         if declared - covered:
             errors.append(f"tactics.json: {alternative_id} lists obstacles without a member tactic: {', '.join(sorted(declared - covered))}")
     return errors

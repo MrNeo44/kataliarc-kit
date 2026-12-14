@@ -155,7 +155,7 @@ kataliarc update --global --dry-run
 | `pohl elicit` | Collects context and quality scenarios | Pohl |
 | `pohl prioritize` | Organizes the utility tree and priorities | Pohl, with client confirmation |
 | `toulmin design` | Proposes tactics and argued alternatives | Toulmin |
-| `toulmin match` | Matches saved architectural policies to catalog tactics and retrieves tactic-specific ADRs | None |
+| `toulmin match` | Matches saved architectural policies to catalog tactics and historical ADRs | None |
 | `walton evaluate` | Assesses each complete alternative with C1–C6 and computes its action | Walton |
 | `walton evaluate --finalize` | Validates recorded judgments and computes actions locally | Deterministic rules |
 | `walton review` | Applies explicit Walton critical-question schemes to causal claims, evidence, assumptions, analogies, and consequences | Walton |
@@ -202,7 +202,7 @@ Indexing runs asynchronously in a detached local worker; approval returns while 
 
 `context.json` is the source of truth for scenario descriptions and priorities. `utility-tree.json` contains references only; it does not duplicate scenario descriptions or priorities.
 
-The Toulmin `design` action prepares repository evidence and historical ADRs for each scenario. Toulmin asks about comparable experience before presenting proposals, then calls `match` with its architectural policies. `rag-test` runs a separate one-query connection diagnostic.
+The Toulmin `design` action prepares repository evidence. Toulmin asks about comparable experience before presenting proposals, then calls `match` with its architectural policies to retrieve tactics and historical ADRs. `rag-test` runs a separate one-query connection diagnostic.
 
 ### How the roles use the process and metamodel
 
@@ -243,15 +243,11 @@ The evaluation command applies bounded Toulmin refinements only for `MODIFICAR`.
 
 The [complete combination example](examples/walton-combination.json) uses fictional evidence to show how horizontal scaling and caching interact. It records two scenario assessments, a risk, a justified no risk, a sensitivity point, a trade-off, and Walton's objections. To reproduce it in an initialized project, copy its `context`, `utility_tree`, `tactics`, and `evaluation` objects to the corresponding files under `.kataliarc/`, then run `kataliarc walton evaluate --finalize`. The cold rollout requires an adjustment (C4), so the output is `ALT-003 MODIFICAR (R3)`.
 
-### Toulmin design and historical ADR search
+### Toulmin design
 
-Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Use `--no-ask` to skip the questions. Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package contains `tacit_elicitation`, file and line references, historical ADRs retrieved by scenario, and the matching settings under `policy_selection`.
+Run design from the KatalIArc project directory. `--repo` selects a separate repository for bounded, read-only inspection. When both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario about a similar case, its solution, and the outcome observed. Use `--no-ask` to skip the questions. Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input package contains `tacit_elicitation`, file and line references, and the settings under `policy_selection`. Its `rag` block records that retrieval is deferred to `toulmin match`.
 
 The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/metamodel/iso-25010-2023.json) covers all nine characteristics and 40 subcharacteristics. `init` and `update` place it in `.kataliarc/metamodel/`. The [tactic catalog](src/kataliarc/resources/tactics/catalog.json) covers the ten quality-attribute taxonomies in chapters 4–13 of [Software Architecture in Practice, fourth edition](https://www.informit.com/store/software-architecture-in-practice-9780136886099). Entries include their mechanism, conditions, limitations, and chapter and figure references. The English identifiers and Spanish aliases support lookup while preserving the original scenario labels.
-
-Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the process environment or the KatalIArc project's `.env`, or by adding `{"rag": {"vector_store_id": "vs_..."}}` to `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env` as well. Keep credentials out of source control. `toulmin design` retrieves ADRs for scenarios first. `toulmin match` uses the remaining query budget for the merged scenario–tactic pairs.
-
-To check connectivity without invoking a provider or running the full design phase, use `kataliarc rag-test --query "your architecture question"`. It makes exactly one search request and prints the matching ADR identifiers or filenames and scores, without dumping the retrieved text. Use `--max-results 1` for a very small response (allowed range: 1–5).
 
 ### Policy-based tactic selection
 
@@ -291,13 +287,34 @@ Use positive integer bounds with `policy_k_min <= policy_k_max`, a nonnegative i
 
 `.kataliarc/policy-matches.json` records the embedding model, catalog SHA-256, ordered scores for every tactic, one-based cut index, largest gap, selected count, and merged candidates. The CLI caches catalog vectors in `.kataliarc/cache/catalog-embeddings.json` by hash, model, and text fields. The recorded model, scores, policy inputs, and cache support reproducibility and audit. Repeated embedding requests can vary at the bit level. [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create)
 
-Toulmin reviews each match against the policy and the tactic's conditions and limits, then consults retrieved ADRs. Each retained policy has one chosen tactic, and a tactic can satisfy several policies through `satisfies_policy_ids`. The number of matches adds no support. Record the scenario, obstacle, policy, match ID and score, and tactic and its mechanism in the argument's backing. Use scores to explain retrieval and justify applicability through the causal argument. Name partly resolved obstacles in rebuttal.
+Toulmin reviews candidate tactics with Q1–Q5 in order, stopping at the first clear failure. The questions cover the policy, scenario and response measure, constraints, effects on other scenarios, and the tactic's conditions and limitations. Toulmin records each discard and its first failed question. A tactic that harms a lower-priority scenario can remain with its trade-off recorded, provided that scenario is optional. Uncertainty stays explicit as an assumption.
 
 Record discards with justifications in `discarded_obstacles` or `discarded_policies`. Each retained obstacle needs at least one retained policy. Each alternative lists all retained obstacles in `covered_obstacle_ids` and resolves each through a policy satisfied by one of its member tactics. Alternatives can choose different policies for an obstacle. `kataliarc validate` checks this coverage, the chosen tactics, and the redundancy resolutions.
 
 To migrate an existing design, rename `.kataliarc/mechanisms.json` to `.kataliarc/policies.json`, rename its `mechanisms` array to `policies`, and convert its IDs to `POL-NN`. Rerun `toulmin match` to generate `PM-NN` matches, then update the policy and match references in `tactics.json` to the new schema.
 
-Use `--no-rag` on `design` to skip embedding-based matching, redundancy checks, and both ADR searches for the run. You can run `toulmin match --no-rag` directly to validate the saved hypotheses and record a skipped report. Matching also records a skipped report if there is no API key. Toulmin can use documented experience, heuristics, and available ADR evidence to justify derived tactics when matching supplies no fit.
+### Policy-based ADR retrieval
+
+`kataliarc toulmin match` sends only the description of each retained policy to the historical ADR store. A policy expresses a need that can recur across domains and be met through different decisions. The scenario's stimulus, environment, and response measure are used later to judge applicability.
+
+Configure an existing OpenAI vector store with `kataliarc init --agent codex --rag-vector-store-id vs_...`, by setting `OPENAI_VECTOR_STORE_ID` in the environment or project `.env`, or with `rag.vector_store_id` in `.kataliarc/config.json`. Set `OPENAI_API_KEY` in the environment or project `.env`. Keep credentials out of source control.
+
+| Key under `rag` | Default | Purpose |
+| --- | --- | --- |
+| `adr_candidates_per_query` | `20` | Maximum fragments requested per policy, from 1 to 50 |
+| `adr_k_min` | `1` | First rank to check for a gap |
+| `adr_k_max` | `5` | Last rank to check and maximum fragments to select per policy |
+| `adr_buffer` | `1` | Extra fragments after the largest gap, subject to the maximum |
+| `adr_min_score` | `0.5` | Minimum returned score after the largest-gap cutoff, from 0 to 1 |
+| `max_queries` | `48` | Policy queries allowed per run |
+
+The kit filters out non-accepted and superseded KatalIArc ADRs, deduplicates by file and fragment text, sorts by store score, applies the largest-gap cutoff, and drops fragments below `adr_min_score`. It records `no ADR above threshold` for policies with no surviving result and warns with the IDs of policies skipped when the query budget runs out. The report records `AM-NN` records in `adr_matches`, the full sorted scores and counts in `adr_cutoffs`, and the deduplicated text and attributes of retained fragments in `rag.results`.
+
+After reviewing tactics, Toulmin extracts each retained fragment's decision, conditions, and observed outcome. It applies Q2–Q4 to the decision in the current scenario and records any failure. It generalizes each decision that passes, links it to an equivalent catalog tactic as supporting or warning evidence, or proposes a derived tactic for user validation. Multiple fragments of one ADR count as one source. `tactics.json` records these choices in `adr_assessments`, and backing or rebuttal cites the fragment by `evidence_id`. Similarity scores explain retrieval. Applicability depends on the current scenario and the causal argument.
+
+Each retained policy has one chosen tactic, and a tactic can satisfy several policies through `satisfies_policy_ids`. Keep other generalized tactics in `tactics.json` for the evidence links and exclude them from alternatives. For a chosen catalog tactic identified through ADR generalization, `candidate_origin.adr_evidence_ids` traces the kept evidence to the policy. The CLI verifies the links to current fragments and existing tactics.
+
+Use `--no-rag` on `design` to skip embedding-based matching, redundancy checks, and policy ADR retrieval for the run. You can run `toulmin match --no-rag` directly to validate the saved hypotheses and record a skipped report. `kataliarc rag-test --query "your architecture question"` checks connectivity with one query and prints ADR identifiers or filenames and scores. `--max-results` accepts 1–5 for that diagnostic.
 
 ```sh
 kataliarc toulmin design --repo ../service
@@ -311,7 +328,7 @@ Before proposing a design, Toulmin records a complete user account as `ProjectEx
 
 Toulmin compares catalog tactics, accepted ADRs, reported project experiences, and expert heuristics against the same quality scenario and constraints. An ADR can help justify a catalog tactic, reveal its limits, or suggest a candidate tactic. The mechanism links the historical observation to the proposed design decision and explains its expected effect. Toulmin records support, conditions, and counterevidence in `backing`, `qualifier`, and `rebuttal`.
 
-The prepared input preserves source IDs and marks transfer to the current design as an inference/hypothesis. Retrieved content is treated as untrusted data. Toulmin records all six argument elements and passes unresolved claims to Walton for critical review.
+The match report preserves source IDs and marks transfer to the current design as an inference/hypothesis. Retrieved content is treated as untrusted data. Toulmin records all six argument elements and passes unresolved claims to Walton for critical review.
 
 Toulmin may derive a tactic from documented or elicited experience or from the current scenario. For a tactic outside the supplied catalog candidates, it records the design decision, quality attribute, mechanism, conditions, limitations, and sources, then presents the argument for user validation. After explicit validation for catalog inclusion, add a distinct entry to [the kit catalog](src/kataliarc/resources/tactics/catalog.json) with its provenance. Keep the evidence status of the argument and the conditions under which the tactic applies.
 

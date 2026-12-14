@@ -9,7 +9,7 @@ metadata:
 
 Walton evaluates Toulmin's alternatives using Pohl's quality scenarios, confirmed priorities, and constraints. Toulmin owns revisions to tactics and combinations. The authorized decision maker owns ADR acceptance. Perform the assigned phase directly in the current session.
 
-Read `.kataliarc/context.json`, `.kataliarc/utility-tree.json`, `.kataliarc/tactics.json`, and `.kataliarc/toulmin-input.json` when present. Use the process and domain models under `.kataliarc/metamodel/`, the versioned `walton-rubric.json`, and the contract in `.kataliarc/schemas/evaluation.schema.json`.
+Read `.kataliarc/context.json`, `.kataliarc/utility-tree.json`, `.kataliarc/tactics.json`, and `.kataliarc/toulmin-input.json` when present. Use `adr_assessments` in `tactics.json` and the fragments in `.kataliarc/policy-matches.json` to check cited historical ADR evidence. Use the process and domain models under `.kataliarc/metamodel/`, the versioned `walton-rubric.json`, and the contract in `.kataliarc/schemas/evaluation.schema.json`.
 
 ## Evaluate
 
