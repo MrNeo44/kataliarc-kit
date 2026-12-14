@@ -1,5 +1,5 @@
 {
-  "description": "Fictional data for the horizontal scaling and cache combination. Source references identify illustrative evidence, not project measurements.",
+  "description": "Hypothetical horizontal scaling and cache example with fictional evidence.",
   "context": {
     "quality_scenarios": [
       {
@@ -90,6 +90,26 @@
         "evidence_status": "documentada",
         "source_refs": [
           "EV-TRACE"
+        ],
+        "id": "ARG-01"
+      },
+      {
+        "id": "ARG-02",
+        "scenario_id": "QS-02",
+        "tactic_id": "T-CACHE",
+        "claim": "The acknowledged write is visible to subsequent reads.",
+        "grounds": [
+          "EV-VERSION records the hypothetical visibility check."
+        ],
+        "warrant": "A version check prevents a stale cache entry from satisfying a read.",
+        "backing": [
+          "EV-VERSION"
+        ],
+        "qualifier": "The authoritative version is reachable.",
+        "rebuttal": "Under isolation, version visibility requires separate evidence.",
+        "evidence_status": "documentada",
+        "source_refs": [
+          "EV-VERSION"
         ]
       }
     ],
@@ -105,368 +125,87 @@
     ]
   },
   "evaluation": {
-    "rubric_version": "kataliarc-walton-unified-v2",
-    "skill_version": "2.0.0",
+    "schemes_version": "kataliarc-walton-schemes-v1",
     "assessments": [
       {
         "alternative_id": "ALT-003",
         "scenario_id": "QS-01",
-        "tactic_ids": [
-          "T-SCALE",
-          "T-CACHE"
-        ],
-        "criteria": {
-          "C1": {
-            "value": "CUMPLE",
-            "justification": "Both tactics target read latency at peak load by limiting queue depth and repeated reads.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-LOAD: fictional peak-load test for the assembled design"
-              }
-            ],
-            "assumptions": []
-          },
-          "C2": {
-            "value": "CUMPLE",
-            "justification": "Replicas absorb concurrency while cache hits bypass storage. The trace shows that synchronized misses bypass this benefit.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-              },
-              {
-                "kind": "CATALOGO",
-                "reference": "Catalogue entry on maintaining multiple copies"
-              },
-              {
-                "kind": "ANALOGIA",
-                "reference": "EV-ADR-07: historical distributed invalidation example",
-                "adr_id": "ADR-007"
-              }
-            ],
-            "assumptions": [
-              "Historical invalidation semantics are comparable only when version checks are enforced."
-            ]
-          },
-          "C3": {
-            "value": "CUMPLE",
-            "justification": "Reads validate the authoritative version before reusing a cached value, preserving the consistency constraint.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "assumptions": []
-          },
-          "C4": {
-            "value": "REQUIERE_AJUSTE",
-            "justification": "The warmed deployment supports the target in the observed sample, but a simultaneous cold rollout requires mitigation.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-LOAD: fictional peak-load test for the assembled design"
-              },
-              {
-                "kind": "INFERENCIA",
-                "reference": "H-01: correlated cold misses may saturate storage after rollout"
-              }
-            ],
-            "assumptions": [
-              "Replicas restart during a rolling deployment."
-            ],
-            "adjustment": "Stagger cache warm-up across replicas and verify cold-start latency during a peak-load replay.",
-            "pending_information": [
-              "Cold-start latency from the peak-load replay after staggered warm-up."
-            ]
-          },
-          "C5": {
-            "value": "CUMPLE",
-            "justification": "R-01, SP-01 and TO-01 document the rollout risk, cache retention sensitivity and consistency/latency trade-off.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-              },
-              {
-                "kind": "INFERENCIA",
-                "reference": "H-01: correlated cold misses may saturate storage after rollout"
-              }
-            ],
-            "assumptions": []
-          },
-          "C6": {
-            "value": "CUMPLE",
-            "justification": "Critical review identified the limited transfer of a historical result and bounded the inference to the observed workload.",
-            "evidence_refs": [
-              {
-                "kind": "ANALOGIA",
-                "reference": "EV-ADR-07: historical distributed invalidation example",
-                "adr_id": "ADR-007"
-              },
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-              }
-            ],
-            "assumptions": []
-          }
-        },
-        "critical_question_assessments": [
+        "argument_assessments": [
           {
-            "scheme": "analogy",
-            "question": "Is the historical ADR context comparable?",
-            "claim_ref": "ALT-003/QS-01/C2",
-            "answer": "The precedent lacks simultaneous replica restart. Its applicability is limited to steady-state behavior.",
-            "result": "challenged",
-            "evidence_refs": [
+            "argument_ref": "ARG-01",
+            "scheme": "tactic",
+            "answers": [
               {
-                "kind": "ANALOGIA",
-                "reference": "EV-ADR-07: historical distributed invalidation example",
-                "adr_id": "ADR-007"
+                "cq_id": "CQ1",
+                "answer": "The simulated trace supports the benefit of cache hits.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-TRACE"
+                  }
+                ],
+                "result": "SATISFIED"
               },
               {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
+                "cq_id": "CQ2",
+                "answer": "Cold replicas can overload storage when they start together.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-LOAD"
+                  }
+                ],
+                "result": "MITIGATED",
+                "mitigation": "Stagger cache warm-up before routing traffic to new replicas."
               }
-            ],
-            "objection": "Warm-cache historical data does not establish cold-rollout sufficiency."
+            ]
           }
         ]
       },
       {
         "alternative_id": "ALT-003",
         "scenario_id": "QS-02",
-        "tactic_ids": [
-          "T-SCALE",
-          "T-CACHE"
-        ],
-        "criteria": {
-          "C1": {
-            "value": "CUMPLE",
-            "justification": "The version check explicitly addresses current-version reads after acknowledged writes.",
-            "evidence_refs": [
+        "argument_assessments": [
+          {
+            "argument_ref": "ARG-02",
+            "scheme": "scenario",
+            "answers": [
               {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "assumptions": []
-          },
-          "C2": {
-            "value": "CUMPLE",
-            "justification": "On a version mismatch a replica rereads from the authoritative store, including during invalidation delay.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
+                "cq_id": "CQ1",
+                "answer": "The tested version check prevents stale reads during the hypothetical run.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-VERSION"
+                  }
+                ],
+                "result": "SATISFIED"
               },
               {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-              }
-            ],
-            "assumptions": []
-          },
-          "C3": {
-            "value": "CUMPLE",
-            "justification": "The mechanism depends on the recorded guarantee that acknowledgements follow the authoritative version update.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "assumptions": [
-              "Every path uses the authoritative store for version checks."
-            ]
-          },
-          "C4": {
-            "value": "CUMPLE",
-            "justification": "The measured read-after-write cases support the expected response for the tested failure mode.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "assumptions": [
-              "The test covers one invalidation delay scenario."
-            ]
-          },
-          "C5": {
-            "value": "CUMPLE",
-            "justification": "NR-01 explains why delayed invalidation did not return stale data in the observed cases, and TO-01 records the latency cost.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
+                "cq_id": "CQ2",
+                "answer": "The fictional rollout run retained version checks.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-VERSION"
+                  }
+                ],
+                "result": "SATISFIED"
               },
               {
-                "kind": "DIRECTA",
-                "reference": "EV-TRACE: fictional request trace of cache hits and misses"
+                "cq_id": "CQ3",
+                "answer": "The hypothetical read respects the acknowledged-write requirement.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-VERSION"
+                  }
+                ],
+                "result": "SATISFIED"
               }
-            ],
-            "assumptions": []
-          },
-          "C6": {
-            "value": "CUMPLE",
-            "justification": "The direct test answers the critical stale-read objection for delayed invalidation.",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "assumptions": []
-          }
-        },
-        "critical_question_assessments": [
-          {
-            "scheme": "causal_argument",
-            "question": "What conditions could prevent the expected result?",
-            "claim_ref": "ALT-003/QS-02/C4",
-            "answer": "Within the tested invalidation delay, authoritative version comparison forced a refresh.",
-            "result": "supported",
-            "evidence_refs": [
-              {
-                "kind": "DIRECTA",
-                "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-              }
-            ],
-            "objection": null
+            ]
           }
         ]
-      }
-    ],
-    "risks": [
-      {
-        "id": "R-01",
-        "decision_id": "ALT-003",
-        "scenario_ids": [
-          "QS-01"
-        ],
-        "causal_mechanism": "Multiple new replicas miss the same keys at launch.",
-        "consequence": "Peak backend load may delay reads.",
-        "evidence": [
-          {
-            "kind": "INFERENCIA",
-            "reference": "H-01: correlated cold misses may saturate storage after rollout"
-          }
-        ],
-        "status": "HYPOTHETICAL",
-        "mitigation": "Stagger cache warm-up."
-      }
-    ],
-    "no_risks": [
-      {
-        "id": "NR-01",
-        "decision_id": "ALT-003",
-        "scenario_ids": [
-          "QS-02"
-        ],
-        "justification": "Delayed invalidation did not lead to stale reads in the observed failure case because a version mismatch forces a refresh.",
-        "evidence": [
-          {
-            "kind": "DIRECTA",
-            "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-          }
-        ]
-      }
-    ],
-    "sensitivity_points": [
-      {
-        "id": "SP-01",
-        "alternative_id": "ALT-003",
-        "property": "Cache retention",
-        "scenario_id": "QS-01",
-        "response_measure": "Peak read latency",
-        "causal_mechanism": "Retention controls repeated lookup hits",
-        "variation_effect": "Shorter retention may increase misses.",
-        "status": "CANDIDATE",
-        "evidence": [
-          {
-            "kind": "DIRECTA",
-            "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-          }
-        ]
-      }
-    ],
-    "tradeoffs": [
-      {
-        "id": "TO-01",
-        "decision_id": "ALT-003",
-        "property": "Authoritative version check",
-        "affected_scenario_ids": [
-          "QS-01",
-          "QS-02"
-        ],
-        "positive_effects": [
-          "Refreshes stale cache slots."
-        ],
-        "negative_effects": [
-          "Adds an authoritative lookup on reads."
-        ],
-        "shared_mechanism": "The same version request protects consistency and adds work to the read path.",
-        "business_priorities": [
-          "Peak latency and current-version reads"
-        ],
-        "assumptions": [
-          "Version service is reachable."
-        ],
-        "evidence": [
-          {
-            "kind": "DIRECTA",
-            "reference": "EV-VERSION: fictional read-after-write test using authoritative version checks"
-          },
-          {
-            "kind": "DIRECTA",
-            "reference": "EV-TRACE: fictional request trace of cache hits and misses"
-          }
-        ],
-        "mitigations": [
-          "Coalesce duplicate version lookups."
-        ]
-      }
-    ],
-    "iteration": 0,
-    "iteration_requests": [
-      {
-        "request_type": "argument_revision",
-        "reason": "R3 MODIFICAR",
-        "target_alternative_ids": [
-          "ALT-003"
-        ],
-        "target_scenario_ids": [
-          "QS-01"
-        ],
-        "request_for_toulmin": "QS-01 C4: Stagger cache warm-up across replicas and verify cold-start latency during a peak-load replay.",
-        "status": "PENDING"
-      }
-    ],
-    "iteration_history": [],
-    "alternative_results": [
-      {
-        "alternative_id": "ALT-003",
-        "scenario_ids": [
-          "QS-01",
-          "QS-02"
-        ],
-        "tactic_ids": [
-          "T-CACHE",
-          "T-SCALE"
-        ],
-        "criteria": {
-          "C1": "CUMPLE",
-          "C2": "CUMPLE",
-          "C3": "CUMPLE",
-          "C4": "REQUIERE_AJUSTE",
-          "C5": "CUMPLE",
-          "C6": "CUMPLE"
-        },
-        "action": "MODIFICAR",
-        "rule": "R3"
       }
     ]
   },

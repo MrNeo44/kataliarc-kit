@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KatalIArc argumentation schemes",
+  "type": "object",
+  "required": [
+    "version",
+    "schemes"
+  ],
+  "properties": {
+    "version": {
+      "const": "kataliarc-walton-schemes-v1"
+    },
+    "schemes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "premises",
+          "conclusion",
+          "critical_questions"
+        ],
+        "properties": {
+          "id": {
+            "enum": [
+              "tactic",
+              "scenario",
+              "compensation",
+              "weakening",
+              "expert_opinion",
+              "analogy"
+            ]
+          },
+          "source": {
+            "type": "object",
+            "required": [
+              "reference",
+              "url"
+            ],
+            "properties": {
+              "reference": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "additionalProperties": false
+          },
+          "premises": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "minItems": 1
+          },
+          "conclusion": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "critical_questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "question"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^CQ[1-9][0-9]*$"
+                },
+                "question": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              },
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "minItems": 6,
+      "maxItems": 6
+    }
+  },
+  "additionalProperties": false
+}

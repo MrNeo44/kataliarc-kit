@@ -1,21 +1,12 @@
 from copy import deepcopy
 import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 
 import pytest
 
-from kataliarc import cli
-from kataliarc.evaluation import (
-    CRITERIA,
-    decide_alternative,
-    finalize_evaluation,
-    prepare_refinements,
-    validate_evaluation,
-    validate_rubric,
-)
+from kataliarc import cli, evaluation
+from kataliarc.adr import load_adr
+from kataliarc.evaluation import SCHEMES_VERSION, argument_value, finalize_evaluation, load_schemes, validate_evaluation, validate_schemes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,359 +17,201 @@ def example():
     return json.loads((ROOT / "examples/walton-combination.json").read_text(encoding="utf-8"))
 
 
-def inputs(example):
-    return example["context"], example["tactics"], example["utility_tree"]
+def _inputs(example):
+    return example["context"], example["tactics"]
 
 
-@pytest.mark.parametrize(("changed", "expected"), [
-    ({}, ("MANTENER", "R4")),
-    ({"C3": "REQUIERE_AJUSTE"}, ("MODIFICAR", "R3")),
-    ({"C6": "INCIERTO"}, ("POSPONER", "R2")),
-    ({"C1": "NO_CUMPLE"}, ("DESCARTAR", "R1")),
-    ({"C1": "INCIERTO", "C6": "NO_CUMPLE"}, ("DESCARTAR", "R1")),
-    ({"C1": "REQUIERE_AJUSTE", "C6": "INCIERTO"}, ("POSPONER", "R2")),
-])
-def test_deterministic_priority(changed, expected):
-    values = dict.fromkeys(CRITERIA, "CUMPLE") | changed
-    assert decide_alternative(values) == decide_alternative(dict(reversed(list(values.items())))) == expected
+def _write(path, data):
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
-def test_engine_rejects_incomplete_or_unrecognized_judgments():
-    values = dict.fromkeys(CRITERIA, "CUMPLE")
-    with pytest.raises(ValueError, match="exactly"):
-        decide_alternative({"C1": "CUMPLE"})
-    with pytest.raises(ValueError, match="Invalid"):
-        decide_alternative(values | {"C3": "MAYBE"})
-    with pytest.raises(ValueError, match="Invalid"):
-        decide_alternative(values | {"C3": 9})
-
-
-def test_schema_and_example_agree_with_the_rules(example):
-    rubric = json.loads((ROOT / "src/kataliarc/resources/metamodel/walton-rubric.json").read_text())
-    assert validate_rubric(rubric) == []
-    rubric["decision_rules"].reverse()
-    assert validate_rubric(rubric)
-    evaluation = example["evaluation"]
-    assert validate_evaluation(evaluation, *inputs(example)) == []
-    assert finalize_evaluation(evaluation, *inputs(example)) == evaluation
-    assert evaluation["alternative_results"][0]["action"] == "MODIFICAR"
-
-
-def test_forged_action_cannot_override_engine(example):
-    evaluation = example["evaluation"]
-    evaluation["alternative_results"] = [{"action": "MANTENER"}]
-    assert validate_evaluation(evaluation, *inputs(example))
-    derived = finalize_evaluation(evaluation, *inputs(example))
-    assert derived["alternative_results"][0]["action"] == "MODIFICAR"
-
-
-@pytest.mark.parametrize(("value", "required"), [
-    ("REQUIERE_AJUSTE", "adjustment"),
-    ("NO_CUMPLE", "impediment"),
-    ("INCIERTO", "pending_information"),
-])
-def test_criterion_requires_specific_support(example, value, required):
-    assessment = example["evaluation"]["assessments"][0]
-    assessment["criteria"]["C1"]["value"] = value
-    errors = validate_evaluation(example["evaluation"], *inputs(example))
-    assert any(required in error for error in errors)
-
-
-def test_no_cumple_requires_direct_evidence(example):
-    judgment = example["evaluation"]["assessments"][0]["criteria"]["C1"]
-    judgment.update(value="NO_CUMPLE", impediment="A documented mandatory condition prevents deployment.",
-                    impediment_ref={"scenario_id": "QS-01"})
-    judgment["evidence_refs"] = [{"kind": "ANALOGIA", "reference": "ADR-001"}]
-    with pytest.raises(ValueError, match="evidence_refs"):
-        finalize_evaluation(example["evaluation"], *inputs(example))
-
-
-@pytest.mark.parametrize(("reference", "valid"), [
-    ({"scenario_id": "QS-01"}, True),
-    ({"scenario_id": "QS-02"}, False),
-    ({"constraint_id": "CON-1"}, True),
-    ({"constraint_id": "CON-2"}, False),
-    ({"constraint_id": "missing"}, False),
-])
-def test_confirmed_blocker_must_reference_the_assessed_scenario_or_mandatory_constraint(example, reference, valid):
-    example["context"]["constraints"] = [
-        {"id": "CON-1", "mandatory": True}, {"id": "CON-2", "mandatory": False},
-    ]
-    draft = example["evaluation"]
-    judgment = draft["assessments"][0]["criteria"]["C1"]
-    judgment.update(value="NO_CUMPLE", impediment="A confirmed contradiction prevents deployment.",
-                    impediment_ref=reference, evidence_refs=[{"kind": "DIRECTA", "reference": "EV-CONTRADICTION"}])
-    if valid:
-        assert finalize_evaluation(draft, *inputs(example))["alternative_results"][0]["action"] == "DESCARTAR"
-    else:
-        with pytest.raises(ValueError, match="impediment_ref"):
-            finalize_evaluation(draft, *inputs(example))
-
-
-def test_atam_risk_alone_does_not_discard_an_alternative(example):
-    draft = example["evaluation"]
-    assert draft["risks"]
-    assert finalize_evaluation(draft, *inputs(example))["alternative_results"][0]["action"] == "MODIFICAR"
-    draft["assessments"][0]["criteria"]["C4"]["value"] = "CUMPLE"
-    assert finalize_evaluation(draft, *inputs(example))["alternative_results"][0]["action"] == "MANTENER"
-
-
-def test_unresolved_objection_postpones_instead_of_refuting(example):
-    draft = example["evaluation"]
-    row = draft["assessments"][0]
-    row["critical_question_assessments"][0]["result"] = "unresolved"
-    row["criteria"]["C6"].update(value="INCIERTO", pending_information=["Resolve the cold-rollout analogy with a load test."])
-    result = finalize_evaluation(draft, *inputs(example))["alternative_results"][0]
-    assert (result["action"], result["rule"]) == ("POSPONER", "R2")
-    row["criteria"]["C6"]["value"] = "NO_CUMPLE"
-    with pytest.raises(ValueError, match="impediment"):
-        finalize_evaluation(draft, *inputs(example))
-
-
-def test_assessments_cover_affected_scenarios_and_combination_membership(example):
-    evaluation = example["evaluation"]
-    example["context"]["quality_scenarios"][1]["priority"] = "pendiente"
-    example["context"]["quality_scenarios"][1]["mandatory"] = False
-    example["utility_tree"]["quality_attributes"].pop()
-    evaluation["assessments"].pop()
-    errors = validate_evaluation(evaluation, *inputs(example))
-    assert any("missing alternative/scenario coverage: ALT-003/QS-02" in error for error in errors)
-    evaluation["assessments"][0]["tactic_ids"] = ["T-SCALE"]
-    assert any("full set of tactics" in error for error in validate_evaluation(evaluation, *inputs(example)))
-
-
-def test_combination_is_independent_from_its_components(example):
-    evaluation = example["evaluation"]
-    for alternative, member in (("ALT-001", "T-SCALE"), ("ALT-002", "T-CACHE")):
-        example["tactics"]["alternatives"].append({"id": alternative, "tactic_ids": [member]})
-        for source in evaluation["assessments"][:2]:
-            row = deepcopy(source)
-            row.update(alternative_id=alternative, tactic_ids=[member])
-            row["criteria"]["C4"].update(value="INCIERTO", pending_information=["Measure the component independently."])
-            evaluation["assessments"].append(row)
-    results = finalize_evaluation(evaluation, *inputs(example))["alternative_results"]
-    assert {item["alternative_id"]: item["action"] for item in results} == {
-        "ALT-001": "POSPONER", "ALT-002": "POSPONER", "ALT-003": "MODIFICAR",
-    }
-
-
-def test_findings_and_walton_objections_are_validated(example):
-    evaluation = example["evaluation"]
-    evaluation["tradeoffs"][0]["affected_scenario_ids"] = ["QS-01", "missing"]
-    assert any("ALT-003/missing" in error for error in validate_evaluation(evaluation, *inputs(example)))
-    examination = evaluation["assessments"][0]["critical_question_assessments"][0]
-    examination["objection"] = None
-    assert any("objection" in error for error in validate_evaluation(evaluation, *inputs(example)))
-
-
-def test_only_modifications_get_pending_refinements(example):
-    assessment = example["evaluation"]["assessments"][0]
-    assessment["criteria"]["C2"].update(value="INCIERTO", pending_information=["Measure the version service load."])
-    result = finalize_evaluation(example["evaluation"], *inputs(example))
-    prepare_refinements(result)
-    assert result["alternative_results"][0]["action"] == "POSPONER"
-    assert result["iteration_requests"][0]["status"] == "UNRESOLVED"
-
-
-def _write(path, obj):
-    path.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+def _answers(result):
+    answer = {"cq_id": "CQ1", "answer": "Hypothetical answer.", "result": result, "evidence_refs": []}
+    if result == "DEFEATED":
+        answer["evidence_refs"] = [{"kind": "DIRECTA", "reference": "EV-LOAD"}]
+    if result == "MITIGATED":
+        answer["mitigation"] = "Stagger replica warm-up."
+    return [answer, {**answer, "cq_id": "CQ2"}]
 
 
 def _initialize(tmp_path, monkeypatch, example):
     monkeypatch.chdir(tmp_path)
-    assert cli.init("codex") == 0
+    assert cli.init("codex", language="en") == 0
     root = tmp_path / ".kataliarc"
-    for filename, data in zip(("context.json", "tactics.json", "utility-tree.json"), inputs(example)):
+    for name in ("context", "tactics", "evaluation", "utility_tree"):
+        data = example[name]
+        filename = name.replace("_", "-") + ".json"
+        if filename in cli.FILES:
+            data = {**cli.FILES[filename], **data}
         _write(root / filename, data)
-    _write(root / "evaluation.json", example["evaluation"])
     return root
 
 
-def test_finalize_cli_runs_without_provider_and_records_markdown(tmp_path, monkeypatch, example):
-    root = _initialize(tmp_path, monkeypatch, example)
+def test_schemes_have_their_sources_and_questions():
+    catalog = load_schemes()
+    assert catalog["version"] == SCHEMES_VERSION
+    expected = {
+        "tactic": ("2016", 2), "scenario": ("2016", 3), "compensation": ("2016", 4),
+        "weakening": ("2016", 3), "expert_opinion": ("2008", 3), "analogy": ("2008", 3),
+    }
+    assert {scheme["id"] for scheme in catalog["schemes"]} == set(expected)
+    for scheme in catalog["schemes"]:
+        year, count = expected[scheme["id"]]
+        assert year in scheme["source"]["reference"]
+        assert scheme["source"]["url"].startswith("https://")
+        assert scheme["premises"] and scheme["conclusion"]
+        assert [question["id"] for question in scheme["critical_questions"]] == [f"CQ{i}" for i in range(1, count + 1)]
+    catalog["schemes"][0]["critical_questions"].append(catalog["schemes"][0]["critical_questions"][0])
+    assert any("CQ IDs must be distinct" in error for error in validate_schemes(catalog))
+
+
+@pytest.mark.parametrize(("result", "value", "action", "rule"), [
+    ("DEFEATED", "NO_CUMPLE", "DESCARTAR", "R1"),
+    ("OPEN", "INCIERTO", "POSPONER", "R2"),
+    ("MITIGATED", "REQUIERE_AJUSTE", "MODIFICAR", "R3"),
+    ("SATISFIED", "CUMPLE", "MANTENER", "R4"),
+])
+def test_argument_values_and_actions(example, result, value, action, rule):
+    answers = _answers(result)
+    assert argument_value(answers) == value
+    example["evaluation"]["assessments"][0]["argument_assessments"][0]["answers"] = answers
+    [record] = finalize_evaluation(example["evaluation"], *_inputs(example))["alternative_results"]
+    assert (record["value"], record["action"], record["rule"]) == (value, action, rule)
+
+
+def test_every_argument_and_cq_must_be_assessed_exactly_once(example):
     draft = example["evaluation"]
-    draft.pop("alternative_results")
-    _write(root / "evaluation.json", draft)
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT / "src"), os.environ.get("PYTHONPATH"))))}
-    result = subprocess.run([sys.executable, "-m", "kataliarc.cli", "walton", "evaluate", "--finalize"], env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert "ALT-003 MODIFICAR (R3)" in result.stdout
-    assert "**MODIFICAR** (R3)" in (root / "evaluation.md").read_text()
-    output = json.loads((root / "evaluation.json").read_text())
-    assert output["alternative_results"][0]["action"] == "MODIFICAR"
-    result = subprocess.run([sys.executable, "-m", "kataliarc.cli", "validate"], env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+    [argument] = draft["assessments"][0]["argument_assessments"]
+    argument["answers"].pop()
+    with pytest.raises(ValueError, match="missing CQ answers: CQ2"):
+        finalize_evaluation(draft, *_inputs(example))
+    argument["answers"].append(deepcopy(argument["answers"][0]))
+    assert any("duplicate answer to CQ1" in error for error in validate_evaluation(draft, *_inputs(example)))
+    draft["assessments"][0]["argument_assessments"] = []
+    with pytest.raises(ValueError, match="missing arguments: ARG-01"):
+        finalize_evaluation(draft, *_inputs(example))
 
 
-def test_evaluate_runs_bounded_toulmin_refinement_and_reevaluation(tmp_path, monkeypatch, example):
+def test_defeated_needs_direct_evidence_and_all_refs_must_resolve(example):
+    draft = example["evaluation"]
+    answers = _answers("DEFEATED")
+    draft["assessments"][0]["argument_assessments"][0]["answers"] = answers
+    answers[0]["evidence_refs"] = [{"kind": "ANALOGIA", "reference": "EV-LOAD"}]
+    with pytest.raises(ValueError, match="evidence_refs"):
+        finalize_evaluation(draft, *_inputs(example))
+    answers[0]["evidence_refs"] = [{"kind": "DIRECTA", "reference": "EV-MISSING"}]
+    with pytest.raises(ValueError, match="unknown evidence 'EV-MISSING'"):
+        finalize_evaluation(draft, *_inputs(example))
+
+
+def test_mitigated_answer_requires_a_concrete_mitigation(example):
+    del example["evaluation"]["assessments"][0]["argument_assessments"][0]["answers"][1]["mitigation"]
+    with pytest.raises(ValueError, match="mitigation"):
+        finalize_evaluation(example["evaluation"], *_inputs(example))
+
+
+def test_worst_value_consolidates_at_all_levels(example):
+    draft = example["evaluation"]
+    args = draft["assessments"][0]["argument_assessments"]
+    example["tactics"]["scenario_arguments"].append({"id": "ARG-03", "scenario_id": "QS-01", "alternative_id": "ALT-003"})
+    args.append({"argument_ref": "ARG-03", "scheme": "tactic", "answers": _answers("OPEN")})
+    scenario_two = draft["assessments"][1]["argument_assessments"][0]["answers"]
+    scenario_two[0] = _answers("DEFEATED")[0]
+    [record] = finalize_evaluation(draft, *_inputs(example))["alternative_results"]
+    assert record["scenario_results"][0]["argument_results"] == [
+        {"argument_ref": "ARG-01", "value": "REQUIERE_AJUSTE"}, {"argument_ref": "ARG-03", "value": "INCIERTO"},
+    ]
+    assert [item["value"] for item in record["scenario_results"]] == ["INCIERTO", "NO_CUMPLE"]
+    assert record["value"] == "NO_CUMPLE"
+
+
+def test_comparison_keeps_survivors_and_reports_crossing_scenario_values(example):
+    scenario_ids = ["QS-01", "QS-02"]
+    results = [("SATISFIED", "MITIGATED"), ("MITIGATED", "SATISFIED"), ("DEFEATED", "SATISFIED")]
+    tactics = example["tactics"]
+    tactics.update(alternatives=[], scenario_arguments=[])
+    assessments = []
+    for number, outcomes in enumerate(results, start=1):
+        alternative_id = f"ALT-0{number}"
+        tactics["alternatives"].append({"id": alternative_id, "tactic_ids": ["T-CACHE"]})
+        for sid, result in zip(scenario_ids, outcomes):
+            ref = f"ARG-{alternative_id}-{sid}"
+            tactics["scenario_arguments"].append({"id": ref, "alternative_id": alternative_id, "scenario_id": sid})
+            assessments.append({
+                "alternative_id": alternative_id, "scenario_id": sid,
+                "argument_assessments": [{"argument_ref": ref, "scheme": "tactic", "answers": _answers(result)}],
+            })
+    evaluation = finalize_evaluation({"schemes_version": SCHEMES_VERSION, "assessments": assessments}, *_inputs(example))
+    assert evaluation["comparison"] == {
+        "scenarios": [
+            {"scenario_id": "QS-01", "alternatives": {"ALT-01": "CUMPLE", "ALT-02": "REQUIERE_AJUSTE"}},
+            {"scenario_id": "QS-02", "alternatives": {"ALT-01": "REQUIERE_AJUSTE", "ALT-02": "CUMPLE"}},
+        ],
+        "tradeoffs": [{
+            "left_alternative_id": "ALT-01", "right_alternative_id": "ALT-02",
+            "left_better_scenario_ids": ["QS-01"], "right_better_scenario_ids": ["QS-02"],
+        }],
+    }
+
+
+def test_scenarios_without_arguments_stay_uncertain_and_blocked_scenarios_are_excluded(example):
+    context, tactics = _inputs(example)
+    context["business_requirements"] = [{"id": "BR-01", "critical": True, "evidence_status": "desconocida"}]
+    context["quality_scenarios"][1]["source_refs"] = ["BR-01"]
+    context["quality_scenarios"].append({"id": "QS-03", "priority": "pendiente"})
+    draft = example["evaluation"]
+    with pytest.raises(ValueError, match="blocked scenario"):
+        finalize_evaluation(draft, context, tactics)
+    draft["assessments"].pop()
+    with pytest.raises(ValueError, match="coverage: ALT-003/QS-03"):
+        finalize_evaluation(draft, context, tactics)
+    draft["assessments"].append({"alternative_id": "ALT-003", "scenario_id": "QS-03", "argument_assessments": []})
+    [result] = finalize_evaluation(draft, context, tactics)["alternative_results"]
+    assert result["value"] == "INCIERTO"
+    assert [row["scenario_id"] for row in result["scenario_results"]] == ["QS-01", "QS-03"]
+
+
+def test_evidence_references_resolve_against_retained_fragments_and_heuristic_records(tmp_path, monkeypatch, example):
     root = _initialize(tmp_path, monkeypatch, example)
-    config = json.loads((root / "config.json").read_text())
-    config["walton"] = {"max_iterations": 1}
-    _write(root / "config.json", config)
+    _write(root / "policy-matches.json", {"rag": {"results": [{"evidence_id": "ADR-file-hash"}]}})
+    (root / "tactics.md").write_text("### HEU-01 Observed condition\n", encoding="utf-8")
+    answer = example["evaluation"]["assessments"][0]["argument_assessments"][0]["answers"][0]
+    answer["evidence_refs"] = [
+        {"kind": "ANALOGIA", "reference": "ADR-file-hash"}, {"kind": "INFERENCIA", "reference": "HEU-01"},
+    ]
+    assert validate_evaluation(example["evaluation"], *_inputs(example), artifacts_dir=root) == []
+
+
+def test_evaluate_runs_only_walton_and_decide_calculates_mitigations_without_a_loop(tmp_path, monkeypatch, example, capsys):
+    root = _initialize(tmp_path, monkeypatch, example)
     calls = []
 
     class Provider:
         def run(self, agent, prompt, cwd):
             calls.append(prompt)
-            if len(calls) == 1:
-                draft = deepcopy(example["evaluation"])
-                draft["alternative_results"][0]["action"] = "DESCARTAR"
-                _write(root / "evaluation.json", draft)
-            if len(calls) == 3:
-                revised = json.loads((root / "evaluation.json").read_text())
-                revised["assessments"][0]["criteria"]["C4"].update(value="CUMPLE", justification="The recorded rollout check now supports sufficiency.")
-                _write(root / "evaluation.json", revised)
+            draft = deepcopy(example["evaluation"])
+            draft["alternative_results"] = [{"action": "DESCARTAR"}]
+            _write(root / "evaluation.json", draft)
             return cli.AgentResult(0)
 
     monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("evaluate", True) == 0
-    assert len(calls) == 3
-    assert calls[0].startswith("Delegate the phase below to the `walton` subagent")
-    assert calls[1].startswith("Delegate the phase below to the `toulmin` subagent")
-    assert "Walton requested a bounded refinement" in calls[1]
-    assert "Preserve unaffected assessments." in calls[2]
-    final = json.loads((root / "evaluation.json").read_text())
-    assert final["iteration"] == 1
-    assert final["alternative_results"][0]["action"] == "MANTENER"
-    assert final["assessment_history"][0]["alternative_results"][0]["action"] == "MODIFICAR"
-
-
-def test_walton_excludes_blocked_scenarios_and_records_indeterminate_decision(tmp_path, monkeypatch, example):
-    example["context"]["business_requirements"].append({
-        "id": "BR-01", "description": "Hypothetical compliance requirement",
-        "critical": True, "evidence_status": "desconocida",
-    })
-    scenario = example["context"]["quality_scenarios"][1]
-    scenario.update(source_refs=["BR-01"], mandatory=True)
-    evaluation = example["evaluation"]
-    evaluation["assessments"] = [
-        row for row in evaluation["assessments"] if row["scenario_id"] != scenario["id"]
-    ]
-    root = _initialize(tmp_path, monkeypatch, example)
-    assert cli._finalize_walton_evaluation() == 0
-    saved = json.loads((root / "evaluation.json").read_text(encoding="utf-8"))
-    assert saved["alternative_results"][0]["scenario_ids"] == ["QS-01"]
-    assert "BR-01" in (root / "evaluation.md").read_text(encoding="utf-8")
-
-    _write(root / "decision.json", {"status": "definitivo", "selected_alternative_id": "ALT-003"})
+    tactics_before = (root / "tactics.json").read_bytes()
+    with monkeypatch.context() as collection_only:
+        collection_only.setattr(evaluation, "_consolidate", lambda *args: pytest.fail("Evaluation must only collect CQ answers"))
+        assert cli.run_stage("evaluate", True) == 0
+    assert len(calls) == 1 and "walton-schemes.json" in calls[0]
+    assert "alternative_results" not in cli.load_json(root / "evaluation.json")
+    assert not (root / "decisions/ADR-001.json").exists()
     assert cli.run_stage("decide", True) == 0
-    decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
-    assert decision["status"] == "indeterminado"
-    assert decision["selected_alternative_id"] is None
-    assert decision["blocked_scenarios"][0]["blocked_by"] == ["BR-01"]
-
-    def review(agent_provider, agent, prompt, cwd):
-        assert "blocked_by" in prompt and "BR-01" in prompt
-        _write(root / "review.json", example["review"])
-        return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli.AgentProvider, "run", review)
-    assert cli.run_stage("review", True) == 0
-    adr = json.loads((root / "decisions/ADR-001.json").read_text(encoding="utf-8"))
-    sections = adr["current_version"]["sections"]
-    assert sections["recommendation_status"] == "indeterminado"
-    assert sections["blocked_scenarios"] == decision["blocked_scenarios"]
-    assert cli.decide_action(accept="ADR-001") == 2
+    assert len(calls) == 1
+    assert (root / "tactics.json").read_bytes() == tactics_before
+    assert "MODIFICAR (R3)" in capsys.readouterr().out
+    adr = load_adr(root, "ADR-001")
+    [result] = adr["current_version"]["sections"]["alternative_results"]
+    assert result["mitigations"][0]["mitigation"] == "Stagger cache warm-up before routing traffic to new replicas."
 
 
-def test_walton_leaves_optional_blocker_out_of_independent_selection(tmp_path, monkeypatch, example):
-    example["context"]["business_requirements"].append({
-        "id": "BR-01", "description": "Hypothetical compliance requirement",
-        "critical": True, "evidence_status": "desconocida",
-    })
-    scenario = example["context"]["quality_scenarios"][1]
-    scenario.update(source_refs=["BR-01"], mandatory=False, priority="B")
-    evaluation = example["evaluation"]
-    evaluation["assessments"] = [
-        row for row in evaluation["assessments"] if row["scenario_id"] != scenario["id"]
-    ]
-    evaluation["assessments"][0]["criteria"]["C4"].update(
-        value="CUMPLE", justification="Hypothetical rollout verification supports sufficiency.",
-    )
-    evaluation["iteration_requests"] = []
-    arguments = example["tactics"]["scenario_arguments"]
-    arguments.append({**arguments[0], "scenario_id": scenario["id"]})
-    root = _initialize(tmp_path, monkeypatch, example)
-    assert cli._finalize_walton_evaluation() == 0
-
-    def recommend(agent_provider, agent, prompt, cwd):
-        _write(root / "decision.json", {"status": "provisional", "selected_alternative_id": "ALT-003"})
-        return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli.AgentProvider, "run", recommend)
-    assert cli.run_stage("decide", True) == 1
-    assert json.loads((root / "decision.json").read_text(encoding="utf-8"))["selected_alternative_id"] is None
-
-    arguments.pop()
-    _write(root / "tactics.json", example["tactics"])
-    assert cli.run_stage("decide", True) == 0
-    decision = json.loads((root / "decision.json").read_text(encoding="utf-8"))
-    assert decision["selected_alternative_id"] == "ALT-003"
-    assert decision["status"] == "provisional"
-    assert decision["blocked_scenarios"][0]["scenario_id"] == scenario["id"]
-
-
-def test_decide_restores_computed_outcomes_if_provider_edits_evaluation(tmp_path, monkeypatch, example):
-    root = _initialize(tmp_path, monkeypatch, example)
-
-    class Provider:
-        def run(self, agent, prompt, cwd):
-            overwritten = deepcopy(example["evaluation"])
-            overwritten["alternative_results"][0]["action"] = "MANTENER"
-            _write(root / "evaluation.json", overwritten)
-            return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("decide", True) == 1
-    assert json.loads((root / "evaluation.json").read_text()) == example["evaluation"]
-
-
-def test_decide_leaves_a_modifiable_alternative_unselected(tmp_path, monkeypatch, example):
-    root = _initialize(tmp_path, monkeypatch, example)
-
-    class Provider:
-        def run(self, agent, prompt, cwd):
-            _write(root / "decision.json", {"selected_alternative_id": "ALT-003"})
-            return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("decide", True) == 1
-    assert json.loads((root / "decision.json").read_text())["selected_alternative_id"] is None
-
-
-def test_review_copies_calculated_results_and_evidence_into_proposed_adr(tmp_path, monkeypatch, example):
-    root = _initialize(tmp_path, monkeypatch, example)
-
-    class Provider:
-        def run(self, agent, prompt, cwd):
-            _write(root / "review.json", example["review"])
-            return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("review", True) == 0
-    adr = json.loads((root / "decisions/ADR-001.json").read_text())
-    sections = adr["current_version"]["sections"]
-    assert adr["status"] == "PROPOSED" and adr["indexing"]["status"] == "NOT_REQUESTED"
-    assert sections["alternative_results"] == example["evaluation"]["alternative_results"]
-    assert sections["risks_and_sensitivities"]["no_risks"][0]["id"] == "NR-01"
-    assert sections["qualitative_scenario_assessments"][0]["criteria"]["C2"]["evidence_refs"][-1]["adr_id"] == "ADR-007"
-    assert sections["pending_verification"]["rubric"][0]["criterion"] == "C4"
-
-
-def test_reevaluation_preserves_legacy_judgments_without_translating_them(tmp_path, monkeypatch, example):
-    root = _initialize(tmp_path, monkeypatch, example)
-    previous = {"rubric_version": "legacy", "assessments": [{"alternative_id": "ALT-003", "scenario_id": "QS-01", "judgment": "legacy judgment"}]}
-    _write(root / "evaluation.json", previous)
-    _write(root / "config.json", {"agent": "codex", "walton": {"max_iterations": 0}})
-
-    class Provider:
-        def run(self, agent, prompt, cwd):
-            _write(root / "evaluation.json", example["evaluation"])
-            return cli.AgentResult(0)
-
-    monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("evaluate", True) == 0
-    evaluation = json.loads((root / "evaluation.json").read_text())
-    assert evaluation["assessment_history"] == [previous]
-    assert evaluation["alternative_results"][0]["action"] == "MODIFICAR"
-    assert evaluation["iteration_requests"][0]["status"] == "UNRESOLVED"
+def test_walton_review_is_retired():
+    with pytest.raises(SystemExit) as result:
+        cli.build_parser().parse_args(["walton", "review"])
+    assert result.value.code == 2

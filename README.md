@@ -21,7 +21,7 @@ A cross-platform CLI for traceable software architecture decisions using quality
 
 KatalIArc Kit 0.2.0 supports CPython 3.9 through 3.15. Use pip 21.3 or later for editable installation. On macOS, use a Python installation that provides pip, such as the installer from python.org.
 
-The package installs `prompt-toolkit` for the interactive wizard and `jsonschema` to validate the versioned Walton rubric and evaluation records.
+The package installs `prompt-toolkit` for the interactive wizard and `jsonschema` to validate the versioned argumentation schemes and evaluation records.
 
 ```sh
 git clone https://github.com/MrNeo44/kataliarc-kit.git
@@ -105,7 +105,7 @@ When you select Codex in `kataliarc init`, KatalIArc installs three native subag
 | --- | --- | --- |
 | `pohl` | `.codex/agents/pohl.toml` | Elicits context and quality scenarios, records confirmed priorities, and organizes the utility tree. |
 | `toulmin` | `.codex/agents/toulmin.toml` | Consults explicit sources and elicits experience before proposing and justifying architectural alternatives. |
-| `walton` | `.codex/agents/walton.toml` | Evaluates alternatives, reviews arguments, and recommends an outcome for human decision. |
+| `walton` | `.codex/agents/walton.toml` | Classifies Toulmin's arguments and answers their critical questions. |
 
 Each subagent follows a methodology guide under `.agents/skills/`. The guides `kataliarc-pohl`, `kataliarc-toulmin`, and `kataliarc-walton` specify the steps and artifact contracts for their respective roles.
 
@@ -118,8 +118,8 @@ KatalIArc installs the shared methodology skills for Claude Code, Gemini CLI, an
 ### Documentation
 
 - [Project instructions](AGENTS.md) and Codex role definitions for [Pohl](.codex/agents/pohl.toml), [Toulmin](.codex/agents/toulmin.toml), and [Walton](.codex/agents/walton.toml).
-- Method guides for [elicitation](src/kataliarc/templates/skills/pohl/SKILL.md), [design and argumentation](src/kataliarc/templates/skills/toulmin/SKILL.md), and [evaluation and review](src/kataliarc/templates/skills/walton/SKILL.md).
-- [Architecture decision process](src/kataliarc/resources/metamodel/process.md), [domain model](src/kataliarc/resources/metamodel/domain.json), [Walton rubric](src/kataliarc/resources/metamodel/walton-rubric.json), and [evaluation schema](schemas/evaluation.schema.json).
+- Method guides for [elicitation](src/kataliarc/templates/skills/pohl/SKILL.md), [design and argumentation](src/kataliarc/templates/skills/toulmin/SKILL.md), and [critical-question evaluation](src/kataliarc/templates/skills/walton/SKILL.md).
+- [Architecture decision process](src/kataliarc/resources/metamodel/process.md), [domain model](src/kataliarc/resources/metamodel/domain.json), [Walton schemes](src/kataliarc/resources/metamodel/walton-schemes.json), and [evaluation schema](schemas/evaluation.schema.json).
 
 ## Commands
 
@@ -130,8 +130,6 @@ kataliarc pohl elicit
 kataliarc pohl prioritize
 kataliarc toulmin design
 kataliarc walton evaluate
-kataliarc walton evaluate --finalize
-kataliarc walton review
 kataliarc walton decide
 kataliarc decide --help
 kataliarc validate
@@ -154,32 +152,30 @@ kataliarc update --global --dry-run
 | `init` | Sets up the project and installs the selected provider's integration | None; local setup |
 | `pohl elicit` | Collects context and quality scenarios | Pohl |
 | `pohl prioritize` | Organizes the utility tree and priorities | Pohl, with client confirmation |
-| `toulmin design` | Proposes tactics and argued alternatives | Toulmin |
+| `toulmin design` | Proposes tactics and documents the generated alternatives | Toulmin |
 | `toulmin match` | Matches saved architectural policies to catalog tactics and historical ADRs | None |
-| `walton evaluate` | Assesses each complete alternative with C1–C6 and computes its action | Walton |
-| `walton evaluate --finalize` | Validates recorded judgments and computes actions locally | Deterministic rules |
-| `walton review` | Applies explicit Walton critical-question schemes to causal claims, evidence, assumptions, analogies, and consequences | Walton |
-| `walton decide` | Integrates findings and recommends a supported, provisional, or indeterminate outcome | Walton |
+| `toulmin assemble` | Generates all policy-tactic combinations and resolves unmitigated clashes | Deterministic rules |
+| `walton evaluate` | Classifies applicable arguments and answers each scheme's critical questions | Walton |
+| `walton decide` | Calculates values and R1–R4 actions, compares alternatives, and records the ADR | Deterministic rules |
 | `validate` | Checks artifact structure and some references | None; automatic validation |
 | `status` | Shows artifact status | None; local status check |
 | `rag-test` | Makes one read-only search against the configured ADR vector store | None; diagnostic query only |
 | `doctor` | Diagnoses the installation and its resources | None; automatic diagnostics |
 | `update` | Updates KatalIArc-managed resources | None; automatic maintenance |
 
-Role/action commands invoke the provider configured by `init`. With Codex, the prompt asks the main session to delegate the phase to its matching subagent and wait for the result. If delegation is unavailable, it asks the session to apply the skill directly.
+Agent phases invoke the provider configured by `init`. With Codex, the prompt asks the main session to delegate the phase to its matching subagent and wait for the result. If delegation is unavailable, it asks the session to apply the skill directly. The matching, assembly, and Walton decision commands run locally.
 
 ```sh
 kataliarc pohl elicit
 kataliarc pohl prioritize
 kataliarc toulmin design --repo ../service
 kataliarc walton evaluate
-kataliarc walton review
 kataliarc walton decide
 ```
 
 ### ADR proposal and approval
 
-After a successful `kataliarc walton review`, KatalIArc creates versioned `.kataliarc/decisions/ADR-NNN.json` and `.md` files in `PROPOSED` state from the review, context, tactics, and evaluation artifacts. Walton cannot approve a proposal. Inspect it with `kataliarc decide --show ADR-001`; view lifecycle, approval, version, and indexing history with `kataliarc decide --history ADR-001`.
+After `kataliarc walton decide`, KatalIArc creates versioned `.kataliarc/decisions/ADR-NNN.json` and `.md` files in `PROPOSED` state. The authorized decision maker reviews the scheme answers, calculated outcomes, open questions, and trade-offs. Inspect the proposal with `kataliarc decide --show ADR-001` and its lifecycle with `kataliarc decide --history ADR-001`.
 
 Explicit approval is the only action that starts indexing:
 
@@ -191,7 +187,7 @@ kataliarc decide --retry-index ADR-001
 kataliarc decide --accept ADR-002 --supersedes ADR-001
 ```
 
-Indexing runs asynchronously in a detached local worker; approval returns while the ADR's indexing status is `PENDING` or `INDEXING`. Check progress with `kataliarc decide --show ADR-001` or `kataliarc status`. If indexing fails, the ADR remains `ACCEPTED` and its independent indexing status becomes `FAILED`; retry with `--retry-index`. KatalIArc stores the complete ADR locally and indexes a retrieval projection with origin, version, approval, scenario, tactic, and rubric metadata. Rejected and proposed ADRs are never indexed. Superseded ADRs remain in local history and are marked so Toulmin does not treat them as current. Acceptance records the user's choice; it does not prove empirical compliance. The ADR records the rubric judgments, deterministic actions, and ATAM-inspired findings.
+Indexing runs asynchronously in a detached local worker; approval returns while the ADR's indexing status is `PENDING` or `INDEXING`. Check progress with `kataliarc decide --show ADR-001` or `kataliarc status`. If indexing fails, the ADR remains `ACCEPTED` and its independent indexing status becomes `FAILED`; retry with `--retry-index`. KatalIArc stores the complete ADR locally and indexes a retrieval projection with origin, version, approval, scenario, tactic, and scheme version metadata. Rejected and proposed ADRs are never indexed. Superseded ADRs remain in local history and are marked so Toulmin does not treat them as current. Acceptance records the user's choice. Verified compliance requires its own evidence.
 
 ### Using Pohl
 
@@ -210,38 +206,32 @@ The Toulmin `design` action prepares repository evidence. Toulmin asks about com
 | --- | --- | --- | --- |
 | Pohl | Elicit stakeholder context, business problem/goals/requirements, constraints, drivers, and quality scenarios; expose gaps and confirm priorities | `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`, `ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives traceable scenarios and constraints; priorities remain in `context.json` |
 | Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`, `ArchitecturalPolicy`, `PolicyMatch`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
-| Walton | Assess every alternative/scenario pair using the versioned qualitative rubric; identify ATAM risks, sensitivity points, and cross-scenario trade-offs; apply Walton critical questions; recommend an outcome | `ScenarioAssessment`, `SensitivityPoint`, `CriticalQuestionAssessment`, `EvaluationIteration`, `ArchitecturalRisk`, `TradeOff` | User or authorized decision maker accepts, rejects, or requests changes |
+| Walton | Evaluate each applicable argument with the critical questions of its scheme | `ScenarioAssessment`, `ArgumentAssessment`, `ArgumentationScheme`, `CriticalQuestionAnswer` | The kit writes the R1–R4 outcomes, comparison, and proposed ADR for the decision maker |
 
-Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` is the single metamodel source; `walton-rubric.json` is the versioned qualitative classification contract. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
+Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` defines the domain vocabulary. `walton-schemes.json` provides the argument patterns and critical questions. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
 
 An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` explains how the decision is realized. Every design decision that Toulmin proposes is expressed as a tactic. An `ArchitecturalPattern` is a reusable structure of components and connectors that bundles tactics. An `ArchitecturalAlternative` uses one or more tactics and may assemble zero or more patterns, so alternatives can share a pattern and vary how a tactic is realized. An `ArchitecturalDecision` records the selection or disposition of an alternative.
 
-### Unified Walton rubric
+### Walton critical-question evaluation
 
-For each complete alternative, Walton assesses pertinence (C1), mechanism and evidence (C2), applicability (C3), sufficiency (C4), architectural consequences (C5), and argument strength (C6). Records in `.kataliarc/evaluation.json` retain each scenario judgment and its justification, evidence, assumptions, critical questions, and findings. An alternative ID identifies the assembled combination, and its tactic IDs link to the design produced by Toulmin.
+Toulmin proposes and defends the design. Walton evaluates each argument applicable to an alternative and non-blocked scenario. The catalog defines tactic, scenario, compensation, and weakening schemes, with expert opinion and analogy for claims grounded in `HEU` and `EXP` records. [Cañete-Valdeón, Ruiz-Cortés & Toro (2016)](https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content), [Walton, Reed & Macagno (2008)](https://doi.org/10.1017/CBO9780511802034)
 
-| First condition met | Action |
-| --- | --- |
-| R1 · Any `NO_CUMPLE` with a confirmed blocker linked to the assessed scenario or a mandatory constraint | `DESCARTAR` |
-| R2 · Any `INCIERTO` with missing critical information or an unresolved objection that prevents judgment | `POSPONER` |
-| R3 · Any `REQUIERE_AJUSTE` with a concrete correction | `MODIFICAR` |
-| R4 · All six criteria `CUMPLE` | `MANTENER` |
+`kataliarc walton evaluate` records one scheme and one answer per critical question for each applicable argument in `evaluation.json`. Cite exact evidence IDs from the project artifacts. A defeated answer requires a direct evidence reference. A mitigated answer records the concrete mitigation.
 
-The engine consolidates scenario judgments for each criterion using the same priority order. To validate `NO_CUMPLE`, record the decisive blocker, direct evidence, and an `impediment_ref` to the assessed scenario or an identified constraint marked `mandatory: true` in `context.json`. ATAM risks remain findings. A risk with an identified mitigation that is still needed can support `REQUIERE_AJUSTE`. Experimental compliance requires its own evidence. Existing `NO_CUMPLE` judgments need the new reference before they can be validated again.
+`kataliarc walton decide` computes the worst value first across each argument's answers, then across arguments in each scenario, then across scenarios in each alternative. A scenario without an applicable argument is uncertain.
 
-Run `kataliarc walton evaluate` to invoke Walton and compute the results. For existing valid judgments, `kataliarc walton evaluate --finalize` computes results without a model call. `kataliarc walton review` revalidates and recalculates before persisting a proposed ADR. `kataliarc walton decide` uses the saved actions to describe trade-offs and remaining decisions for the authorized decision maker.
+| Answer in order of precedence | Value | Rule and action |
+| --- | --- | --- |
+| `DEFEATED` | `NO_CUMPLE` | R1 · `DESCARTAR` |
+| `OPEN` | `INCIERTO` | R2 · `POSPONER` |
+| `MITIGATED` | `REQUIERE_AJUSTE` | R3 · `MODIFICAR`, with its mitigations |
+| All answers `SATISFIED` | `CUMPLE` | R4 · `MANTENER` |
 
-Each criterion records `value`, `justification`, `evidence_refs`, and `assumptions`. Use `adjustment` for a concrete fix and `pending_information` for missing evidence or an unresolved objection that blocks judgment. An impediment reference takes the form `{"scenario_id": "QS-01"}` or `{"constraint_id": "CON-01"}`. The CLI records the calculated action and rule under `alternative_results` and summarizes them in `evaluation.md`.
+The comparison lists the scenario values of the remaining alternatives. A comparison trade-off identifies a pair where each alternative does better in a different scenario. The proposed ADR carries those results alongside the recorded T3 trade-offs and open questions.
 
-The evaluation command applies bounded Toulmin refinements only for `MODIFICAR`. Configure `{"walton": {"max_iterations": 2}}` in `.kataliarc/config.json` (default 3, maximum 5). Recurring requests stay explicitly unresolved when the cap is reached.
+For an existing installation, run `kataliarc update` to install the schemes and refresh the evaluation contract. Re-run `kataliarc walton evaluate` for earlier assessments. Historical ADRs remain available with their original versions.
 
-#### Upgrade an existing project
-
-1. Reinstall KatalIArc using its existing installation method so pip resolves the validation dependency.
-2. Run `kataliarc update --dry-run` from the initialized project, inspect the proposed changes, and apply them with `kataliarc update --yes`. Add `--global` for a user-level installation.
-3. Reevaluate records from the previous rubric with `kataliarc walton evaluate`. Previous judgments enter the assessment history when replaced. For records already using the unified rubric, complete any missing `impediment_ref` values before running `kataliarc walton evaluate --finalize`. Historical ADRs retain their versions and source records.
-
-The [complete combination example](examples/walton-combination.json) uses fictional evidence to show how horizontal scaling and caching interact. It records two scenario assessments, a risk, a justified no risk, a sensitivity point, a trade-off, and Walton's objections. To reproduce it in an initialized project, copy its `context`, `utility_tree`, `tactics`, and `evaluation` objects to the corresponding files under `.kataliarc/`, then run `kataliarc walton evaluate --finalize`. The cold rollout requires an adjustment (C4), so the output is `ALT-003 MODIFICAR (R3)`.
+The [combination example](examples/walton-combination.json) uses fictional evidence for a horizontal scaling and caching design. Copy its `context`, `utility_tree`, `tactics`, and `evaluation` objects to their corresponding JSON files in an initialized project and run `kataliarc walton decide`.
 
 ### Toulmin design
 
@@ -289,9 +279,19 @@ Use positive integer bounds with `policy_k_min <= policy_k_max`, a nonnegative i
 
 Toulmin reviews candidate tactics with Q1–Q5 in order, stopping at the first clear failure. The questions cover the policy, scenario and response measure, constraints, effects on other scenarios, and the tactic's conditions and limitations. Toulmin records each discard and its first failed question. A tactic that harms a lower-priority scenario can remain with its trade-off recorded, provided that scenario is optional. Uncertainty stays explicit as an assumption. At T1, keep every tactic that passes for a policy with its `satisfies_policy_ids` and support. Several tactics may satisfy the same policy, and one tactic may satisfy several policies.
 
-Record discards with justifications in `discarded_obstacles` or `discarded_policies`. Each retained obstacle needs at least one retained policy. At T3, each alternative lists all retained obstacles in `covered_obstacle_ids` and resolves each through a policy satisfied by one of its member tactics. It uses one tactic per policy it relies on. Alternatives may differ in the policy chosen for an obstacle or the tactic chosen for a policy. When the data needed to decide between two viable tactics for a policy is missing, place them in different alternatives for Walton to compare. Keep viable tactics unused by the alternatives in `tactics.json` and note them in `tactics.md`. `kataliarc validate` checks alternative coverage, policy assignments and their support, and redundancy resolutions.
+Record discards with justifications in `discarded_obstacles` or `discarded_policies`. Each retained obstacle needs at least one retained policy. Keep the supported tactics for each policy and record pairwise negative interactions in `tactic_interactions` with an ID, both tactic IDs, and a `mitigations` list.
 
 To migrate an existing design, rename `.kataliarc/mechanisms.json` to `.kataliarc/policies.json`, rename its `mechanisms` array to `policies`, and convert its IDs to `POL-NN`. Rerun `toulmin match` to generate `PM-NN` matches, then update the policy and match references in `tactics.json` to the new schema.
+
+### Assemble alternatives
+
+At T3, run `kataliarc toulmin assemble` after tactic review. The kit builds the Cartesian product of the candidates, with one tactic assigned to each retained policy. It uses policy and tactic IDs to make the output reproducible. It reports the ID of any retained policy without a candidate.
+
+The assembler resolves negative interactions with an empty `mitigations` list in tactic-pair ID order. Each tactic takes its highest recorded scenario priority, with mandatory above A, M, and B. A tactic with only unconfirmed priorities ties with any non-mandatory tactic. Ties produce two variants. A pair of tactics that each serve a mandatory scenario produces a `discarded_alternatives` entry with `unresolvable_mandatory_conflict` and a review warning.
+
+The resulting `alternatives` in `.kataliarc/tactics.json` record policy assignments, member tactics, covered obstacles, uncovered scenarios, and trade-offs with origin `priority_conflict`. Every uncovered scenario needs a trade-off, and mandatory scenarios need full coverage. The kit deduplicates alternatives by member tactics and keeps the removal trace. `kataliarc validate` checks that every candidate appears as a member, in a discarded combination, or as the removed tactic in a trade-off.
+
+Set `rag.alternatives_warning` in `.kataliarc/config.json` to control when the kit asks the architect to review a large result. The default is 50, and the warning does not truncate the output. Toulmin documents questions 12–16 in `alternatives.md` in the generated order. Walton uses the generated trade-offs to evaluate every alternative against every non-blocked scenario.
 
 ### Policy-based ADR retrieval
 
@@ -320,6 +320,7 @@ Use `--no-rag` on `design` to skip embedding-based matching, redundancy checks, 
 kataliarc toulmin design --repo ../service
 kataliarc toulmin design --repo ../service --no-rag --no-ask
 kataliarc toulmin match
+kataliarc toulmin assemble
 ```
 
 Catalog tactics are application-generic explicit knowledge. Accepted historical ADRs codify application-specific decisions and record the architects' experience in the original system. [Farenhorst and de Boer (2009), Fig. 2.1](https://link.springer.com/chapter/10.1007/978-3-642-02374-3_2)

@@ -196,6 +196,8 @@ classDiagram
     +string[] hypotheses
   }
   class TacticInteraction {
+    +string id
+    +string[] tactic_ids
     +string kind
     +string mechanism
     +string[] positive_effects
@@ -212,6 +214,14 @@ classDiagram
     +string[] assumptions
     +string[] tactic_ids
     +string[] covered_obstacle_ids
+    +object policy_assignments
+    +string[] uncovered_scenario_ids
+    +TradeOff[] tradeoffs
+  }
+  class DiscardedAlternative {
+    +string[] tactic_ids
+    +string reason
+    +string interaction_id
   }
   class ArchitecturalRisk {
     +string id
@@ -224,47 +234,47 @@ classDiagram
     +string id
     +string description
     +string[] affected_scenario_ids
+    +array positive_effects
+    +array negative_effects
+    +string origin
+    +string interaction_id
+    +string favored_tactic_id
+    +string removed_tactic_id
   }
   class ScenarioAssessment {
     +string alternative_id
     +string scenario_id
-    +string[] tactic_ids
-    +object criteria
-    +CriticalQuestionAssessment[] critical_question_assessments
+    +ArgumentAssessment[] argument_assessments
+  }
+  class ArgumentAssessment {
+    +string argument_ref
+    +string scheme
+    +CriticalQuestionAnswer[] answers
+  }
+  class CriticalQuestionAnswer {
+    +string cq_id
+    +object answer
+    +string result
+    +object[] evidence_refs
+    +string mitigation
+  }
+  class ArgumentationScheme {
+    +string id
+    +object source
+    +string[] premises
+    +string conclusion
+    +object[] critical_questions
   }
   class AlternativeEvaluationResult {
     +string alternative_id
-    +string[] scenario_ids
     +string[] tactic_ids
-    +object criteria
-    +alternative_action action
+    +object[] scenario_results
+    +evaluation_value value
     +string rule
-  }
-  class SensitivityPoint {
-    +string id
-    +string property
-    +string scenario_id
-    +object response_measure
-    +string causal_mechanism
-    +string variation_effect
-    +string status
-    +object[] evidence
-  }
-  class CriticalQuestionAssessment {
-    +string scheme
-    +string question
-    +string claim_ref
-    +string answer
-    +string result
-    +string[] evidence_refs
-    +string objection
-  }
-  class EvaluationIteration {
-    +integer iteration
-    +string action
-    +string observation
-    +string[] source_artifacts
-    +string outcome
+    +alternative_action action
+    +object[] mitigations
+    +CriticalQuestionAnswer[] open_cqs
+    +TradeOff[] tradeoffs
   }
   class DecisionRationale {
     +string justification
@@ -301,27 +311,25 @@ classDiagram
     +string[] source_artifacts
   }
   class ADRContent {
-    +string architectural_problem
+    +object architectural_problem
     +object business_context_and_objectives
     +QualityScenario[] quality_scenarios
     +ArchitecturalConstraint[] constraints
+    +object selected_alternative_id
     +ArchitecturalTactic[] selected_tactics
     +object alternatives_considered
-    +object recommended_decision
+    +object[] blocked_scenarios
     +ArchitecturalArgument[] toulmin_arguments
-    +ScenarioAssessment[] qualitative_scenario_assessments
-    +AlternativeEvaluationResult[] alternative_results
+    +object alternative_results
+    +object comparison
     +object evaluation_method
-    +object risks_and_sensitivities
-    +TradeOff[] tradeoffs
-    +object[] walton_critical_questions
-    +object[] objections_and_counterarguments
     +object evidence_and_references
-    +string[] assumptions_and_uncertainties
-    +string[] expected_consequences
-    +object pending_verification
   }
   class ArchitecturalArgument {
+    +string id
+    +string scenario_id
+    +string tactic_id
+    +string alternative_id
     +string claim
     +string[] grounds
     +string warrant
@@ -336,7 +344,6 @@ classDiagram
     +string[] scenario_ids
   }
 
-  note for ScenarioAssessment "Called AlternativeAssessment in the source diagram; runtime artifacts use ScenarioAssessment."
 
   Stakeholder "1..*" -- "0..*" BusinessProblem : provides context/is affected by
   BusinessProblem --> BusinessGoal : motivates
@@ -378,11 +385,8 @@ classDiagram
   ArchitecturalAlternative --> ArchitecturalTactic : uses
   ArchitecturalAlternative --> ScenarioAssessment : assessed by
   ScenarioAssessment --> QualityScenario : assesses against
-  ScenarioAssessment --> CriticalQuestionAssessment : critically reviewed by
-  ArchitecturalAlternative --> SensitivityPoint : exposes
-  ScenarioAssessment --> EvaluationIteration : may be revised in
   ArchitecturalAlternative --> ArchitecturalRisk : may have
-  ArchitecturalAlternative --> TradeOff : has trade-off
+  ArchitecturalAlternative --> TradeOff : has trade-off (origin priority_conflict)
   ArchitecturalDecision --> ArchitecturalAlternative : selects or defers
   ArchitecturalDecision --> DecisionRationale : justified by
   ArchitecturalDecision --> TradeOff : records
@@ -393,11 +397,14 @@ classDiagram
   ADRContent --> ArchitecturalTactic : records selected tactics
   ADRContent --> ArchitecturalArgument : preserves arguments
   ADRContent --> ScenarioAssessment : preserves assessments
-  ADRContent --> ArchitecturalRisk : records risks
   ADRContent --> TradeOff : records trade-offs
   ArchitecturalArgument --> ArchitecturalAlternative : supports or qualifies
 
-  ScenarioAssessment --> AlternativeEvaluationResult : consolidated by criterion
+  ScenarioAssessment --> ArgumentAssessment : contains
+  ArgumentAssessment --> ArchitecturalArgument : evaluates
+  ArgumentAssessment --> ArgumentationScheme : uses one scheme
+  ArgumentAssessment --> CriticalQuestionAnswer : records answers
+  ScenarioAssessment --> AlternativeEvaluationResult : consolidated by worst value
   ADRContent --> AlternativeEvaluationResult : preserves rule and action
 
   note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
@@ -405,6 +412,7 @@ classDiagram
   note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions. Several tactics may satisfy a policy; each alternative uses one tactic per policy."
   note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
   note for ADRMatch "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded."
+  note for DiscardedAlternative "Recorded in tactics.json under discarded_alternatives when an unmitigated clash involves two tactics that each serve a mandatory scenario."
   note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; not a separate entity in domain.json. Search compares each policy with this text."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
   note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."

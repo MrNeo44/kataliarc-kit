@@ -7,7 +7,7 @@ description: Propone y justifica tácticas, patrones de alto nivel y alternativa
 
 ## Role in the process
 
-Own architectural synthesis: use the confirmed problem and quality scenarios to generate tactics, explain their mechanisms, assemble alternatives, and state the argument for each choice. Do not prioritize scenarios, score alternatives, or make the final decision; hand alternatives to Walton for evaluation and critical review.
+Use the confirmed problem and quality scenarios to propose tactics, explain their mechanisms, and argue for the generated alternatives. Pohl confirms scenario priorities. Walton evaluates the arguments, and the authorized decision maker approves the ADR.
 
 ## Process and metamodel guidance
 
@@ -21,7 +21,7 @@ Read `.kataliarc/metamodel/process.md` and consult `.kataliarc/metamodel/process
 
 - Input: canonical scenarios from `.kataliarc/context.json`, ID groupings from `.kataliarc/utility-tree.json`, and the prepared `.kataliarc/toulmin-input.json`.
 - Output: `.kataliarc/policies.json`, `.kataliarc/policy-matches.json` (written by the kit), `.kataliarc/tactics.json`, `.kataliarc/tactics.md`, and `.kataliarc/alternatives.md`.
-- Handoff: `kataliarc walton evaluate` assesses each proposed alternative against every scenario and critiques the argument quality.
+- Handoff: `kataliarc walton evaluate` tests the arguments for each alternative and scenario with their scheme's critical questions.
 
 ## Elicit tacit knowledge
 
@@ -53,7 +53,7 @@ For each candidate tactic in `policy-matches.json`, answer Q1–Q5 in order and 
 - **Q1.** Does the tactic's mechanism achieve what the policy requires? Discard if it fails.
 - **Q2.** Does it fit the scenario's stimulus and environment, and can it meet the response measure? Discard if it fails.
 - **Q3.** Does it respect the constraints? Discard if it fails.
-- **Q4.** Does it harm another scenario? Discard only if that scenario has higher priority or is mandatory. For a lower-priority, optional scenario, keep the tactic and record the trade-off.
+- **Q4.** Does the tactic itself harm another scenario? Discard only if that scenario has higher confirmed priority or is mandatory. For a lower-priority, optional scenario, keep the tactic and record the trade-off. Record clashes that arise only when tactics are combined for T3.
 - **Q5.** Do the tactic's conditions hold, and are its limitations acceptable? Discard if it fails. If unknown, keep the tactic and record the assumption.
 
 When in doubt, keep the tactic. Record each discard in `tactics.md` with the failed question and reason. Retrieval through several policies adds no support for a tactic.
@@ -84,7 +84,23 @@ Toulmin may derive a candidate tactic from documented or elicited experience or 
 
 Present every proposed addition and its justification to the user for validation. When delegated, report it to the coordinating session to relay it. Record the validation and its scope in `tactics.md` with the candidate's ID. After the user explicitly validates the tactic for catalog inclusion, check the kit's source catalog for an equivalent entry. Add a distinct entry to `src/kataliarc/resources/tactics/catalog.json` in the existing format when maintaining the kit. In an initialized project, retain the approved entry in `tactics.md` for that catalog update. Keep the underlying evidence status and applicability conditions.
 
+## Generate and document alternatives
+
+Record each pairwise clash among retained tactics in `tactics.json` under `tactic_interactions`. Give it an `id`, the two `tactic_ids`, `kind: negative`, and a `mitigations` list. Use an empty list when there is no mitigation.
+
+At T3, run `kataliarc toulmin assemble`. Each alternative uses one tactic per policy it relies on. The kit enumerates every combination and resolves unmitigated clashes using the priorities in `context.json`. Keep the IDs, order, membership, and trade-offs that it generates. Refer mandatory conflicts to the architect. Rerun the command after changing input tactics or interactions.
+
+In `alternatives.md`, answer questions 12–16 for each generated alternative in order. Ground the answers in its member tactics, policy assignments, trade-offs, and uncovered scenarios.
+
+12. What components and connectors must change, and how?
+13. What preconditions must hold for the combination to work?
+14. How do the member tactics reinforce, depend on, or interfere with one another?
+15. What side effects and trade-offs follow, and which scenarios are affected or left uncovered?
+16. What assumptions remain, and what information or evidence would resolve them?
+
 ## Construct each scenario argument
+
+Give every `scenario_arguments` record a stable `id` and its `scenario_id`. Record `tactic_id` for claims about a member tactic. Use `alternative_id` for arguments specific to an alternative. If an argument justifies a T3 trade-off, cite its ID and explain the benefit and cost for the affected scenario. Cite Pohl's record when an argument relies on a confirmed weakening of a requirement.
 
 For each tactic–scenario argument, answer all six questions and record the answers in the corresponding `ArchitecturalArgument` fields.
 
@@ -96,7 +112,5 @@ For each tactic–scenario argument, answer all six questions and record the ans
 - `rebuttal`. What exception, failure, or contrary evidence could undermine the claim?
 
 When an answer depends on missing information, record the gap and keep the affected claim provisional.
-
-Explain required component/connector changes, preconditions, interactions, side effects, and assumptions. At T3, assemble 2–3 coherent alternatives from the proposed tactics and any applicable patterns. List every retained obstacle in each alternative's `covered_obstacle_ids`. Resolve each obstacle through at least one policy satisfied by a member tactic. Each alternative uses one tactic per policy it relies on. Alternatives may differ in the policy chosen for an obstacle or in the tactic chosen for a policy. When two kept tactics satisfy the same policy and the data needed to decide is missing, place them in different alternatives. Keep any retained tactic unused by all alternatives in the `tactics` array and note it in `tactics.md`.
 
 At T4, trace the scenario, obstacle, policy, match ID and score, and tactic and its mechanism in `backing`. For a catalog tactic identified through ADR generalization, use the ADR match in this trace. For a derived tactic, cite the obstacle, policy, tactic's mechanism, and evidence for deriving it. Cite kept ADR fragments by `evidence_id` in `backing` when they support the tactic and in `rebuttal` when they warn against it. Name any partly resolved obstacle in `rebuttal`. Use the similarity score to explain retrieval. After the cutoff, do not use it to prefer a tactic. Justify applicability through the causal argument. Never claim a tactic guarantees compliance.

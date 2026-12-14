@@ -63,7 +63,7 @@ def doctor(project: Path, *, as_json: bool = False) -> int:
             add("OK", "Fuentes de conocimiento no configuradas")
     except (OSError, json.JSONDecodeError) as exc:
         add("ERROR", f"Configuración ausente o ilegible: {exc}")
-    for filename in ("context.json", "utility-tree.json", "tactics.json", "evaluation.json", "review.json", "decision.json"):
+    for filename in ("context.json", "utility-tree.json", "tactics.json", "evaluation.json", "decision.json"):
         path = data / filename
         try:
             parsed = json.loads(path.read_text(encoding="utf-8"))
@@ -71,7 +71,7 @@ def doctor(project: Path, *, as_json: bool = False) -> int:
         except (OSError, json.JSONDecodeError) as exc:
             add("ERROR", f"JSON {filename}: {exc}")
     source_root = data
-    for filename in ("context.schema.json", "utility-tree.schema.json", "tactics.schema.json", "evaluation.schema.json", "walton-rubric.schema.json", "adr.schema.json"):
+    for filename in ("context.schema.json", "utility-tree.schema.json", "tactics.schema.json", "evaluation.schema.json", "walton-schemes.schema.json", "adr.schema.json"):
         try:
             schema = json.loads((source_root / "schemas" / filename).read_text(encoding="utf-8"))
             add("OK" if isinstance(schema, dict) else "ERROR", f"Schema {filename}: {'presente' if isinstance(schema, dict) else 'inválido'}")
@@ -84,12 +84,11 @@ def doctor(project: Path, *, as_json: bool = False) -> int:
     except (OSError, json.JSONDecodeError) as exc:
         add("ERROR", f"Metamodelo de dominio ausente o inválido: {exc}")
     try:
-        from .evaluation import validate_rubric
-        rubric = json.loads((source_root / "metamodel" / "walton-rubric.json").read_text(encoding="utf-8"))
-        rubric_errors = validate_rubric(rubric)
-        add("ERROR" if rubric_errors else "OK", "Rúbrica Walton inválida: " + "; ".join(rubric_errors) if rubric_errors else "Rúbrica Walton C1–C6 y reglas deterministas alineadas")
-    except (OSError, json.JSONDecodeError) as exc:
-        add("ERROR", f"Rúbrica Walton ausente o inválida: {exc}")
+        from .evaluation import load_schemes
+        load_schemes(source_root)
+        add("OK", "Esquemas de argumentación y preguntas críticas de Walton presentes")
+    except (OSError, ValueError) as exc:
+        add("ERROR", f"Esquemas de Walton ausentes o inválidos: {exc}")
     from .adr import validate_record
     decisions_dir = data / "decisions"
     for adr_file in decisions_dir.glob("ADR-*.json") if decisions_dir.is_dir() else []:
@@ -164,22 +163,25 @@ def update(project: Path, *, dry_run: bool = False, yes: bool = False) -> int:
         conflict = current_hash is not None and current_hash != previous_hash
         proposed.append((rel, destination, content, conflict, new_hash))
     obsolete_skill = f"{adapter.skill_root}/kataliarc-kazman/SKILL.md"
+    retired_resources = (".kataliarc/metamodel/walton-rubric.json", ".kataliarc/schemas/walton-rubric.schema.json")
     obsolete_removals = []
     obsolete_conflicts = []
-    if obsolete_skill in old.get("files", {}):
-        obsolete_path = project / obsolete_skill
-        previous_hash = old["files"].get(obsolete_skill)
+    for rel in (obsolete_skill, *retired_resources):
+        if rel not in old["files"]:
+            continue
+        obsolete_path = project / rel
+        previous_hash = old["files"].get(rel)
         current_hash = _digest(obsolete_path) if obsolete_path.is_file() else None
         if current_hash is None or current_hash == previous_hash:
-            obsolete_removals.append((obsolete_skill, obsolete_path))
+            obsolete_removals.append((rel, obsolete_path))
         else:
-            obsolete_conflicts.append(obsolete_skill)
+            obsolete_conflicts.append(rel)
     for rel, _, _, conflict, _ in proposed:
         print(f"{'CONFLICT (preserved)' if conflict else 'UPDATE'} {rel}")
     for rel, _ in obsolete_removals:
-        print(f"REMOVE obsolete managed skill {rel}")
+        print(f"REMOVE obsolete managed {'skill' if rel == obsolete_skill else 'resource'} {rel}")
     for rel in obsolete_conflicts:
-        print(f"CONFLICT (preserved obsolete skill) {rel}")
+        print(f"CONFLICT (preserved obsolete {'skill' if rel == obsolete_skill else 'resource'}) {rel}")
     if dry_run:
         print(f"Dry run: {len(proposed)} actualización(es), {len(obsolete_removals)} eliminación(es) propuesta(s); sin cambios.")
         return 0
@@ -193,6 +195,10 @@ def update(project: Path, *, dry_run: bool = False, yes: bool = False) -> int:
     print(f"KatalIArc resources: {old.get('version', 'unknown')} -> {installed_version}")
     new_manifest = {"version": installed_version, "files": dict(old["files"])}
     for rel, destination in obsolete_removals:
+        if rel in retired_resources and destination.is_file():
+            backup = destination.with_name(destination.name + ".kataliarc-backup")
+            if not backup.exists():
+                backup.write_bytes(destination.read_bytes())
         destination.unlink(missing_ok=True)
         try:
             destination.parent.rmdir()

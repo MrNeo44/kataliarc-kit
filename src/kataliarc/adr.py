@@ -7,19 +7,15 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .evaluation import RUBRIC_VERSION, finalize_evaluation
-from .models import blocked_scenarios, blocked_tactic_ids, requires_indeterminate_recommendation
+from .evaluation import finalize_evaluation
+from .models import blocked_scenarios
 
 
 ADR_STATUSES = {"PROPOSED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"}
 INDEX_STATUSES = {"NOT_REQUESTED", "PENDING", "INDEXING", "INDEXED", "FAILED"}
 REQUIRED_SECTIONS = {
     "architectural_problem", "business_context_and_objectives", "quality_scenarios", "constraints",
-    "selected_tactics", "alternatives_considered", "recommended_decision", "toulmin_arguments",
-    "qualitative_scenario_assessments", "evaluation_method", "risks_and_sensitivities", "tradeoffs",
-    "walton_critical_questions", "objections_and_counterarguments", "evidence_and_references",
-    "assumptions_and_uncertainties", "expected_consequences", "pending_verification",
-    "evaluation_iterations", "unresolved_evaluation_requests",
+    "selected_tactics", "alternatives_considered", "toulmin_arguments", "evaluation_method", "evidence_and_references",
 }
 
 
@@ -78,13 +74,6 @@ def _source(root: Path, name: str, default: Any) -> Any:
     return _read(root / name, default)
 
 
-def _review_questions(review: dict) -> list:
-    questions = review.get("critical_questions", review.get("questions", []))
-    if not isinstance(questions, list):
-        return []
-    return questions
-
-
 def _historical_adr_refs(root: Path, tactics: dict) -> list[dict]:
     report = _source(root, "policy-matches.json", {})
     if isinstance(report, dict) and "adr_matches" in report:
@@ -123,71 +112,43 @@ def _historical_adr_refs(root: Path, tactics: dict) -> list[dict]:
     return refs
 
 
-def compose_sections(root: Path, proposal: dict | None = None) -> dict:
+def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
     context = _source(root, "context.json", {})
-    context_notes = root / "context.md"
     tactics = _source(root, "tactics.json", {})
-    evaluation = _source(root, "evaluation.json", {})
-    review = _source(root, "review.json", {})
     decision = _source(root, "decision.json", {})
-    proposal = proposal if isinstance(proposal, dict) else {}
-    scenarios = context.get("quality_scenarios", []) if isinstance(context, dict) else []
+    if evaluation is None:
+        evaluation = finalize_evaluation(
+            _source(root, "evaluation.json", {}), context, tactics, artifacts_dir=root,
+        )
     blocked = blocked_scenarios(context)
     utility = _source(root, "utility-tree.json", {})
-    if evaluation.get("rubric_version") == RUBRIC_VERSION:
-        evaluation = finalize_evaluation(evaluation, context, tactics, utility)
-    branches = utility.get("quality_attributes", []) if isinstance(utility, dict) else []
-    branch_by_id = {}
-    for branch in branches if isinstance(branches, list) else []:
-        if isinstance(branch, dict):
-            for scenario_id in branch.get("scenario_ids", []):
-                branch_by_id.setdefault(scenario_id, branch.get("name"))
-    scenario_records = []
-    for scenario in scenarios if isinstance(scenarios, list) else []:
-        if not isinstance(scenario, dict):
-            continue
-        record = {**scenario, "utility_tree_attribute": branch_by_id.get(scenario.get("id"))}
-        if scenario.get("id") in blocked:
-            record.update(scenario_readiness="blocked", blocked_by=blocked[scenario["id"]]["blocked_by"])
-        scenario_records.append(record)
-    recommendation = proposal.get("recommended_decision") or decision.get("rationale") or decision.get("selected_alternative_id") or (evaluation.get("comparison", {}) or {}).get("recommendation")
-    alternatives = tactics.get("alternatives", []) if isinstance(tactics, dict) else []
-    alternative_results = evaluation.get("alternative_results", [])
-    selected_id = proposal.get("selected_alternative_id") or decision.get("selected_alternative_id")
-    indeterminate = False
-    if blocked:
-        blocked_tactics = blocked_tactic_ids(tactics, blocked)
-        eligible = {
-            item["alternative_id"] for item in alternative_results
-            if item["action"] == "MANTENER" and not blocked_tactics.intersection(item.get("tactic_ids", []))
-        }
-        indeterminate = (
-            requires_indeterminate_recommendation(blocked) or not eligible
-            or (isinstance(selected_id, str) and selected_id not in eligible)
-        )
-    if indeterminate:
-        recommendation = "The recommendation is indeterminate until the critical source information is confirmed."
-    discarded_ids = {item["alternative_id"] for item in alternative_results if item["action"] == "DESCARTAR"}
-    discarded = [item for item in alternatives if isinstance(item, dict) and item.get("id") in discarded_ids]
-    pending_information = [
-        {"alternative_id": row["alternative_id"], "scenario_id": row["scenario_id"], "criterion": criterion, "information": value["pending_information"]}
-        for row in evaluation.get("assessments", []) if isinstance(row, dict)
-        for criterion, value in row.get("criteria", {}).items() if value.get("pending_information")
-    ]
-    historical_refs = proposal.get("historical_adr_refs") or _historical_adr_refs(root, tactics)
-    selected_tactics = tactics.get("tactics", [])
-    policy_tactics = [item for item in selected_tactics if isinstance(item, dict) and item.get("satisfies_policy_ids")]
-    alternative_members = {
-        item["id"]: item["tactic_ids"] for item in alternatives
-        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("tactic_ids"), list)
+    branches = {
+        scenario_id: branch.get("name") for branch in utility.get("quality_attributes", [])
+        for scenario_id in branch.get("scenario_ids", [])
     }
-    if policy_tactics and alternative_members:
-        members = alternative_members.get(selected_id, []) if isinstance(selected_id, str) else []
-        selected_tactics = [item for item in policy_tactics if item.get("id") in members]
-    elif tactics.get("adr_assessments"):
-        selected_tactics = policy_tactics
+    scenario_records = []
+    for scenario in context.get("quality_scenarios", []):
+        scenario_id = scenario["id"]
+        record = {**scenario, "utility_tree_attribute": branches.get(scenario_id)}
+        if scenario_id in blocked:
+            record.update(scenario_readiness="blocked", blocked_by=blocked[scenario_id]["blocked_by"])
+        scenario_records.append(record)
+
+    alternatives = tactics.get("alternatives", [])
+    selected_id = decision.get("selected_alternative_id")
+    selected = next((item for item in alternatives if item["id"] == selected_id), {})
+    selected_ids = set(selected.get("tactic_ids", []))
+    assessments = {}
+    for row in evaluation["assessments"]:
+        assessments.setdefault(row["alternative_id"], []).append(row)
+    results = [
+        {**row, "scenario_assessments": sorted(assessments.get(row["alternative_id"], []), key=lambda record: record["scenario_id"])}
+        for row in evaluation["alternative_results"]
+    ]
+    discarded_ids = {row["alternative_id"] for row in results if row["action"] == "DESCARTAR"}
+    context_notes = root / "context.md"
     return {
-        "architectural_problem": proposal.get("architectural_problem") or context.get("architectural_problem") or "Not explicitly recorded; clarify with stakeholders.",
+        "architectural_problem": context.get("architectural_problem") or "Pending stakeholder confirmation.",
         "business_context_and_objectives": {
             "stakeholder_context_notes": context_notes.read_text(encoding="utf-8").strip() if context_notes.is_file() else "",
             "architectural_context": context.get("architectural_context", {}),
@@ -197,49 +158,28 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
         },
         "quality_scenarios": scenario_records,
         "constraints": context.get("constraints", []),
-        "selected_tactics": proposal.get("selected_tactics") or selected_tactics,
+        "selected_alternative_id": selected.get("id"),
+        "selected_tactics": [item for item in tactics.get("tactics", []) if item["id"] in selected_ids],
         "alternatives_considered": {
             "all": alternatives,
-            "discarded": discarded,
+            "discarded": [item for item in alternatives if item["id"] in discarded_ids],
+            "discarded_during_assembly": tactics.get("discarded_alternatives", []),
         },
-        "recommended_decision": recommendation or "No recommendation was recorded; decision remains provisional.",
-        **({"recommendation_status": "indeterminado"} if indeterminate else {}),
         **({"blocked_scenarios": list(blocked.values())} if blocked else {}),
         "toulmin_arguments": tactics.get("scenario_arguments", []),
-        "qualitative_scenario_assessments": evaluation.get("assessments", []),
-        "alternative_results": alternative_results,
+        "alternative_results": results,
+        "comparison": evaluation["comparison"],
         "evaluation_method": {
-            "kind": "unified_walton_rubric" if evaluation.get("rubric_version") == RUBRIC_VERSION else "historical_qualitative_assessment",
-            "rubric_version": evaluation.get("rubric_version", "unknown"),
+            "kind": "critical_question_schemes",
+            "schemes_version": evaluation["schemes_version"],
             **{key: evaluation[key] for key in ("skill_version", "model_version") if key in evaluation},
             "source": ".kataliarc/evaluation.json",
-            "note": "The rubric records qualitative judgments and the rule applied to each alternative. Verified compliance requires empirical evidence.",
         },
-        "risks_and_sensitivities": {
-            **(proposal.get("risks_and_sensitivities") if isinstance(proposal.get("risks_and_sensitivities"), dict) else {}),
-            "risks": evaluation.get("risks", []) or decision.get("risks", []),
-            "no_risks": evaluation.get("no_risks", []),
-            "sensitivity_points": evaluation.get("sensitivity_points", []),
-        },
-        "tradeoffs": evaluation.get("tradeoffs", []) or proposal.get("tradeoffs") or decision.get("tradeoffs", []) or (evaluation.get("comparison", {}) or {}).get("tradeoffs", []),
-        "walton_critical_questions": [
-            *[question for assessment in evaluation.get("assessments", []) if isinstance(assessment, dict) for question in assessment.get("critical_question_assessments", [])],
-            *_review_questions(review),
-        ],
-        "objections_and_counterarguments": review.get("objections", []) if isinstance(review, dict) else [],
         "evidence_and_references": {
-            "tactic_catalog_refs": [ref for tactic in tactics.get("tactics", []) if isinstance(tactic, dict) for ref in tactic.get("source_refs", [])],
-            "historical_adr_refs": historical_refs,
+            "tactic_catalog_refs": [ref for tactic in tactics.get("tactics", []) for ref in tactic.get("source_refs", [])],
+            "historical_adr_refs": _historical_adr_refs(root, tactics),
             "project_refs": context.get("references", []),
         },
-        "assumptions_and_uncertainties": proposal.get("assumptions_and_uncertainties", decision.get("unresolved_questions", [])),
-        "expected_consequences": proposal.get("expected_consequences", []),
-        "pending_verification": {
-            "rubric": pending_information,
-            "review": proposal.get("pending_verification", decision.get("unresolved_questions", [])),
-        },
-        "evaluation_iterations": evaluation.get("iteration_history", []),
-        "unresolved_evaluation_requests": [request for request in evaluation.get("iteration_requests", []) if isinstance(request, dict) and request.get("status", "PENDING") in {"PENDING", "UNRESOLVED"}],
     }
 
 
@@ -254,38 +194,27 @@ def _render_value(value: Any) -> str:
 def render_markdown(record: dict) -> str:
     version = record["current_version"]
     sections = version["sections"]
-    heading_map = [
-        ("architectural_problem", "Architectural problem"),
-        ("business_context_and_objectives", "Business context and objectives"),
-        ("quality_scenarios", "Quality scenarios and utility-tree grouping"),
-        ("constraints", "Architectural constraints"),
-        ("selected_tactics", "Selected tactics"),
-        ("alternatives_considered", "Alternatives considered and discarded"),
-        ("recommended_decision", "Recommended decision"),
-        ("recommendation_status", "Recommendation status"),
-        ("blocked_scenarios", "Blocked scenarios and critical information"),
-        ("toulmin_arguments", "Toulmin arguments"),
-        ("qualitative_scenario_assessments", "Scenario judgments and evidence"),
-        ("alternative_results", "Rubric outcomes by alternative"),
-        ("evaluation_method", "Evaluation method and rubric"),
-        ("risks_and_sensitivities", "Risks and sensitivity points"),
-        ("tradeoffs", "Trade-offs"),
-        ("walton_critical_questions", "Walton critical questions"),
-        ("objections_and_counterarguments", "Objections and counterarguments"),
-        ("evidence_and_references", "Evidence and references"),
-        ("assumptions_and_uncertainties", "Assumptions and uncertainties"),
-        ("expected_consequences", "Expected consequences"),
-        ("pending_verification", "Pending verification"),
-        ("evaluation_iterations", "Evaluation and refinement history"),
-        ("unresolved_evaluation_requests", "Unresolved requests for Toulmin"),
-    ]
+    headings = {
+        "architectural_problem": "Architectural problem",
+        "business_context_and_objectives": "Business context and objectives",
+        "quality_scenarios": "Quality scenarios and utility-tree grouping",
+        "constraints": "Constraints",
+        "selected_alternative_id": "Alternative selected by the decision maker",
+        "selected_tactics": "Selected tactics",
+        "alternatives_considered": "Alternatives considered and discarded",
+        "blocked_scenarios": "Blocked scenarios and critical information",
+        "toulmin_arguments": "Toulmin arguments",
+        "alternative_results": "Scheme answers, values, actions, mitigations and open questions",
+        "comparison": "Scenario comparison and trade-offs",
+        "evaluation_method": "Evaluation method",
+        "evidence_and_references": "Evidence and references",
+    }
     approvals = [item for item in record.get("approval_history", []) if item.get("version") == version["version"]]
     approval = _render_value(approvals[-1]) if approvals else "No approval recorded for this version."
     lines = [f"# {record['adr_id']}: {version['title']}", "", f"- Status: **{record['status']}**", f"- Version: {version['version']}", f"- Proposed at: {version['created_at']}", f"- Approval: {approval}", ""]
-    for key, heading in heading_map:
-        if key in {"recommendation_status", "blocked_scenarios"} and key not in sections:
-            continue
-        lines.extend((f"## {heading}", "", _render_value(sections.get(key)), ""))
+    for key, value in sections.items():
+        heading = headings.get(key, key.replace("_", " ").capitalize())
+        lines.extend((f"## {heading}", "", _render_value(value), ""))
     lines.extend(("## Approval record", "", _render_value(record.get("approval_history", [])), "", "## Indexing", "", _render_value(record.get("indexing", {})), ""))
     return "\n".join(lines)
 
@@ -301,52 +230,42 @@ def _event(record: dict, status: str, actor: str, note: str = "", **extra: Any) 
     record["updated_at"] = utc_now()
 
 
-def create_proposals(root: Path, proposals: list[dict] | None = None) -> list[dict]:
-    """Create/update proposed ADR versions from traceable phase artifacts."""
+def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
+    """Propose one ADR for the evaluated alternatives while preserving approved versions."""
+    sections = compose_sections(root, evaluation)
     existing = list_adrs(root)
-    review_path = root / "review.json"
-    if not review_path.is_file():
-        raise ValueError("Walton review.json is missing; no proposal was persisted.")
-    try:
-        review = json.loads(review_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        raise ValueError("Walton review.json is invalid; no proposal was persisted.") from None
-    if not isinstance(review, dict) or not any(key in review for key in ("review_summary", "critical_questions", "questions", "decision_proposals")):
-        raise ValueError("Walton review.json has no review summary, critical questions, or decision proposals.")
-    if proposals is None:
-        candidates = review.get("decision_proposals") if isinstance(review, dict) else None
-        if isinstance(candidates, list) and candidates:
-            proposals = candidates
-        else:
-            proposals = [{key: review[key] for key in ("title", "architectural_problem", "recommended_decision", "selected_alternative_id", "selected_tactics", "risks_and_sensitivities", "tradeoffs", "historical_adr_refs", "assumptions_and_uncertainties", "expected_consequences", "pending_verification") if isinstance(review, dict) and key in review}]
-    pending = next((r for r in sorted(existing, key=lambda item: item.get("adr_id", ""), reverse=True) if r.get("status") == "UNDER_REVIEW"), None)
-    sources = ["context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json", "review.json", "decision.json", "toulmin-input.json"]
-    if (root / "policy-matches.json").is_file():
-        sources.append("policy-matches.json")
-    created = []
-    for index, proposal in enumerate(proposals, start=1):
-        if pending and index == 1:
-            record = pending
-            version_number = max((v.get("version", 0) for v in record.get("versions", [])), default=0) + 1
-            title = proposal.get("title") or record.get("current_version", {}).get("title", f"Architecture decision {record['adr_id']}")
-            version = {"version": version_number, "created_at": utc_now(), "title": title, "sections": compose_sections(root, proposal), "source_artifacts": sources}
-            record.setdefault("versions", []).append(version)
-            record["current_version"] = version
-            _event(record, "PROPOSED", "walton", "Revision submitted for review", version=version_number)
-            record["approval_history"] = []
-            record["indexing"] = {"status": "NOT_REQUESTED", "attempts": [], "history": [], "remote_resources": []}
-        else:
-            number = max([int(r["adr_id"].split("-")[1]) for r in existing if re.fullmatch(r"ADR-[0-9]{3,}", r["adr_id"])] + [0]) + 1
-            adr_id = f"ADR-{number:03d}"
-            version = {"version": 1, "created_at": utc_now(), "title": proposal.get("title") or f"Architecture decision {adr_id}", "sections": compose_sections(root, proposal), "source_artifacts": sources}
-            config = _source(root, "config.json", {})
-            record = {"adr_id": adr_id, "project_id": config.get("project_id", "unknown"), "origin": "kataliarc", "status": "PROPOSED", "created_at": version["created_at"], "updated_at": version["created_at"], "current_version": version, "versions": [version], "history": [{"status": "PROPOSED", "at": version["created_at"], "actor": "walton", "note": "ADR proposal generated after critical review."}], "approval_history": [], "indexing": {"status": "NOT_REQUESTED", "attempts": [], "history": [], "remote_resources": []}}
-        _save(root, record)
-        created.append(record)
-        existing.append(record)
-        if pending:
-            pending = None
-    return created
+    pending = next((item for item in reversed(existing) if item["status"] == "UNDER_REVIEW"), None)
+    if pending is None:
+        for record in reversed(existing):
+            if record["status"] in {"PROPOSED", "ACCEPTED"} and record["current_version"]["sections"] == sections:
+                return [record]
+    sources = [
+        "context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json",
+        "metamodel/walton-schemes.json", "decision.json", "toulmin-input.json", "policy-matches.json",
+    ]
+    version = {"created_at": utc_now(), "sections": sections, "source_artifacts": [name for name in sources if (root / name).is_file()]}
+    if pending is not None:
+        record = pending
+        version.update(
+            version=max(item["version"] for item in record["versions"]) + 1,
+            title=record["current_version"]["title"],
+        )
+        record["versions"].append(version)
+        record["current_version"] = version
+        record["approval_history"] = []
+        _event(record, "PROPOSED", "kataliarc", "Revision recorded from the critical-question evaluation", version=version["version"])
+    else:
+        number = max((int(item["adr_id"].split("-")[1]) for item in existing), default=0) + 1
+        version.update(version=1, title="Architectural alternatives")
+        record = {
+            "adr_id": f"ADR-{number:03d}", "project_id": _source(root, "config.json", {}).get("project_id", "unknown"),
+            "origin": "kataliarc", "created_at": version["created_at"], "current_version": version, "versions": [version],
+            "approval_history": [],
+        }
+        _event(record, "PROPOSED", "kataliarc", "ADR proposal recorded from the critical-question evaluation")
+    record["indexing"] = {"status": "NOT_REQUESTED", "attempts": [], "history": [], "remote_resources": []}
+    _save(root, record)
+    return [record]
 
 
 def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user", note: str = "", supersedes: str | None = None) -> dict:
@@ -428,7 +347,14 @@ def validate_record(record: dict) -> None:
     current = record["current_version"]
     if not isinstance(current.get("version"), int) or not isinstance(current.get("title"), str) or not isinstance(current.get("created_at"), str):
         raise ValueError("ADR current_version is missing version metadata.")
-    missing_sections = REQUIRED_SECTIONS - record["current_version"]["sections"].keys()
+    sections = current["sections"]
+    required_sections = REQUIRED_SECTIONS
+    method = sections.get("evaluation_method", {})
+    if not isinstance(method, dict):
+        raise ValueError("ADR evaluation_method must contain an object.")
+    if method.get("kind") == "critical_question_schemes":
+        required_sections = required_sections | {"alternative_results", "comparison"}
+    missing_sections = required_sections - sections.keys()
     if missing_sections:
         raise ValueError("ADR sections missing: " + ", ".join(sorted(missing_sections)))
     if record["indexing"].get("status") not in INDEX_STATUSES or not isinstance(record["indexing"].get("history", []), list):
@@ -446,8 +372,6 @@ def approval_history(root: Path, adr_id: str) -> list[dict]:
 
 def index_document_text(record: dict) -> str:
     """Build a retrieval projection while retaining the complete local ADR as source of truth."""
-    version = record["current_version"]
-    sections = version["sections"]
     return render_markdown(record)
 
 
@@ -466,7 +390,7 @@ def metadata_for(record: dict, project_id: str) -> dict:
         "accepted_at": record.get("indexing", {}).get("accepted_at", ""),
         "quality_scenario_ids": json.dumps(scenario_ids, ensure_ascii=False, separators=(",", ":")),
         "tactic_ids": json.dumps(tactic_ids, ensure_ascii=False, separators=(",", ":")),
-        "rubric_version": evaluation.get("rubric_version", "unknown"),
+        **{key: evaluation[key] for key in ("schemes_version", "rubric_version") if key in evaluation},
         "origin": "kataliarc",
         "index_key": index_key(project_id, record["adr_id"], version["version"]),
     }

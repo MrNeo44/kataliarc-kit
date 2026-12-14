@@ -15,7 +15,7 @@ from kataliarc.adr import (
 )
 from kataliarc.rag import RAGError
 from kataliarc.toulmin import _accepted_adr_hits, build_policy_matches
-from kataliarc.evaluation import CRITERIA, RUBRIC_VERSION, finalize_evaluation
+from kataliarc.evaluation import SCHEMES_VERSION
 
 
 def initialize(tmp_path, monkeypatch, *, rag=False):
@@ -29,6 +29,7 @@ def prepare_analysis(root: Path):
     context["business_goals"] = ["Reduce checkout abandonment"]
     context["business_requirements"] = ["Checkout remains available"]
     context["constraints"] = ["Must preserve payment audit trail"]
+    context["references"] = ["EV-RECOVERY"]
     context["quality_scenarios"] = [{
         "id": "QA-01", "description": "Checkout recovers within 30 seconds", "quality_attribute": "availability",
         "priority": "A", "mandatory": False, "acceptance_criteria": "Recovery under 30s",
@@ -38,34 +39,30 @@ def prepare_analysis(root: Path):
     tactics = json.loads((root / "tactics.json").read_text())
     tactics["tactics"] = [{"id": "T-01", "name": "Health check", "source_refs": ["catalog:health-check"]}]
     tactics["scenario_arguments"] = [{
-        "scenario_id": "QA-01", "claim": "Use health checks", "grounds": ["Failure detected"], "warrant": "Detection enables recovery",
-        "backing": ["catalog entry"], "qualifier": "likely", "rebuttal": "Detection does not ensure recovery",
+        "id": "ARG-01", "scenario_id": "QA-01", "tactic_id": "T-01", "claim": "Use health checks", "grounds": ["Failure detected"],
+        "warrant": "Detection enables recovery", "backing": ["catalog entry"], "qualifier": "likely",
+        "rebuttal": "Detection does not ensure recovery",
     }]
-    tactics["alternatives"] = [{"id": "ALT-01", "description": "Replicated service"}, {"id": "ALT-02", "description": "Single service"}]
+    tactics["alternatives"] = [
+        {"id": "ALT-01", "description": "Replicated service", "tactic_ids": ["T-01"]},
+        {"id": "ALT-02", "description": "Single service", "tactic_ids": ["T-01"]},
+    ]
     (root / "tactics.json").write_text(json.dumps(tactics), encoding="utf-8")
-    evaluation = json.loads((root / "evaluation.json").read_text())
-    evaluation["rubric_version"] = RUBRIC_VERSION
     def assessment(alternative_id):
         return {
-            "alternative_id": alternative_id, "scenario_id": "QA-01", "tactic_ids": ["T-01"],
-            "criteria": {
-                key: {"value": "CUMPLE", "justification": "The recorded scenario check supports the judgment.", "evidence_refs": [], "assumptions": []}
-                for key in CRITERIA
-            },
-            "critical_question_assessments": [{
-                "scheme": "causal_argument", "question": "Was failover tested?", "claim_ref": "QA-01/C4",
-                "answer": "Further failover testing is desirable.", "result": "supported", "evidence_refs": [], "objection": None,
+            "alternative_id": alternative_id, "scenario_id": "QA-01",
+            "argument_assessments": [{
+                "argument_ref": "ARG-01", "scheme": "tactic", "answers": [
+                    {"cq_id": "CQ1", "result": "SATISFIED", "answer": "The recovery trace supports the claim.",
+                     "evidence_refs": [{"kind": "DIRECTA", "reference": "EV-RECOVERY"}]},
+                    {"cq_id": "CQ2", "result": "OPEN", "answer": "Further failover testing is needed.", "evidence_refs": []},
+                ],
             }],
         }
-    evaluation["assessments"] = [assessment("ALT-01"), assessment("ALT-02")]
-    utility = json.loads((root / "utility-tree.json").read_text())
-    evaluation = finalize_evaluation(evaluation, context, tactics, utility)
+    evaluation = {"schemes_version": SCHEMES_VERSION, "assessments": [assessment("ALT-01"), assessment("ALT-02")]}
     (root / "evaluation.json").write_text(json.dumps(evaluation), encoding="utf-8")
-    decision = json.loads((root / "decision.json").read_text())
-    decision.update({"selected_alternative_id": "ALT-01", "status": "provisional", "rationale": "Best supported by current assessment.", "risks": ["Failover may lose in-flight work"], "tradeoffs": ["Higher operational complexity"]})
+    decision = {"selected_alternative_id": "ALT-01", "status": "provisional"}
     (root / "decision.json").write_text(json.dumps(decision), encoding="utf-8")
-    review = {"critical_questions": ["Was failover tested?"], "objections": [{"id": "W-01", "status": "open", "question": "What happens to in-flight payments?"}], "recommended_decision": "Adopt ALT-01 provisionally", "pending_verification": ["Run failover test"]}
-    (root / "review.json").write_text(json.dumps(review), encoding="utf-8")
 
 
 def create_one(root: Path):
@@ -73,30 +70,25 @@ def create_one(root: Path):
     return create_proposals(root)[0]
 
 
-def test_walton_review_persists_structured_proposed_adr(tmp_path, monkeypatch):
+def test_walton_decide_persists_scheme_answers_and_open_cqs(tmp_path, monkeypatch):
     root = initialize(tmp_path, monkeypatch)
     prepare_analysis(root)
-
-    class Result:
-        returncode = 0
-        error = None
-
-    class Provider:
-        def run(self, agent, prompt, cwd):
-            return Result()
-
-    monkeypatch.setattr(cli, "AgentProvider", Provider)
-    assert cli.run_stage("review", True) == 0
+    assert cli.run_stage("decide", True) == 0
     adr = load_adr(root, "ADR-001")
     validate_record(adr)
     assert adr["status"] == "PROPOSED"
     assert adr["indexing"]["status"] == "NOT_REQUESTED"
     assert (root / "decisions/ADR-001.md").is_file()
-    assert adr["current_version"]["sections"]["quality_scenarios"][0]["id"] == "QA-01"
-    assert adr["current_version"]["sections"]["toulmin_arguments"][0]["claim"] == "Use health checks"
-    assert "Was failover tested?" in adr["current_version"]["sections"]["walton_critical_questions"]
     sections = adr["current_version"]["sections"]
-    assert {row["action"] for row in sections["alternative_results"]} == {"MANTENER"}
+    assert sections["quality_scenarios"][0]["id"] == "QA-01"
+    assert sections["toulmin_arguments"][0]["claim"] == "Use health checks"
+    first = sections["alternative_results"][0]
+    assert (first["value"], first["action"], first["rule"]) == ("INCIERTO", "POSPONER", "R2")
+    assert first["scenario_assessments"][0]["argument_assessments"][0]["scheme"] == "tactic"
+    assert first["open_cqs"][0]["answer"] == "Further failover testing is needed."
+    assert first["open_cqs"][0]["argument_ref"] == "ARG-01"
+    assert "evaluation_iterations" not in sections
+    assert "recommendation" not in sections["comparison"]
     assert sections["alternatives_considered"]["discarded"] == []
 
 
@@ -139,10 +131,12 @@ def test_policy_based_adr_selects_tactics_from_its_alternative(tmp_path, monkeyp
     tactics_path.write_text(json.dumps(tactics), encoding="utf-8")
     evaluation_path = root / "evaluation.json"
     evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
-    evaluation["assessments"][1]["tactic_ids"] = ["T-02"]
+    tactics["scenario_arguments"].append({**tactics["scenario_arguments"][0], "id": "ARG-02", "tactic_id": "T-02"})
+    tactics_path.write_text(json.dumps(tactics), encoding="utf-8")
+    evaluation["assessments"][1]["argument_assessments"][0]["argument_ref"] = "ARG-02"
     evaluation_path.write_text(json.dumps(evaluation), encoding="utf-8")
-
-    sections = compose_sections(root, {"selected_alternative_id": "ALT-02"})
+    (root / "decision.json").write_text('{"selected_alternative_id": "ALT-02"}', encoding="utf-8")
+    sections = compose_sections(root)
     assert [item["id"] for item in sections["selected_tactics"]] == ["T-02"]
     (root / "decision.json").write_text('{"selected_alternative_id": null}', encoding="utf-8")
     assert compose_sections(root)["selected_tactics"] == []
@@ -191,7 +185,7 @@ def test_acceptance_is_persisted_before_index_and_records_metadata(tmp_path, mon
     assert record["indexing"]["status"] == "INDEXED"
     assert record["indexing"]["file_id"] == "file-remote-1"
     attrs = calls[0]["attributes"]
-    for key in ("adr_id", "adr_version", "project_id", "source_type", "decision_status", "accepted_at", "quality_scenario_ids", "tactic_ids", "rubric_version", "origin", "index_key"):
+    for key in ("adr_id", "adr_version", "project_id", "source_type", "decision_status", "accepted_at", "quality_scenario_ids", "tactic_ids", "schemes_version", "origin", "index_key"):
         assert key in attrs
     assert attrs["decision_status"] == "ACCEPTED"
     assert "QA-01" in calls[0]["document"]
@@ -266,13 +260,11 @@ def test_request_changes_preserves_version_and_next_walton_run_adds_version(tmp_
     assert revised["status"] == "PROPOSED"
 
 
-def test_multiple_independent_proposals_receive_separate_adrs(tmp_path, monkeypatch):
+def test_repeating_the_same_evaluation_reuses_its_adr(tmp_path, monkeypatch):
     root = initialize(tmp_path, monkeypatch)
-    prepare_analysis(root)
-    (root / "review.json").write_text(json.dumps({"decision_proposals": [{"title": "Payment isolation"}, {"title": "Event retention"}]}), encoding="utf-8")
-    records = create_proposals(root)
-    assert [record["adr_id"] for record in records] == ["ADR-001", "ADR-002"]
-    assert all(record["status"] == "PROPOSED" for record in records)
+    first = create_one(root)
+    assert create_proposals(root)[0]["adr_id"] == first["adr_id"]
+    assert len(list((root / "decisions").glob("ADR-*.json"))) == 1
 
 
 def test_cli_decide_show_and_history_expose_approval_and_versions(tmp_path, monkeypatch, capsys):
@@ -294,7 +286,7 @@ def test_superseded_accepted_adr_is_not_retrieved_as_current(tmp_path, monkeypat
     root = initialize(tmp_path, monkeypatch)
     first = create_one(root)
     transition(root, first["adr_id"], "accept", actor="user")
-    prepare_analysis(root)
+    (root / "context.md").write_text("Updated hypothetical checkout context.", encoding="utf-8")
     second = create_proposals(root)[0]
     transition(root, second["adr_id"], "accept", actor="user", supersedes=first["adr_id"])
     records = [load_adr(root, "ADR-001"), load_adr(root, "ADR-002")]
@@ -321,7 +313,6 @@ def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(
         "policies": [{"id": "POL-01", "obstacle_id": "OBS-01", "description": "A healthy replica takes over.", **evidence}],
     }), encoding="utf-8")
     # Create a second valid proposal with a remote-like accepted state without making an API request.
-    (root / "review.json").write_text(json.dumps({"critical_questions": ["Is recovery tested?"], "recommended_decision": "Adopt ALT-01"}), encoding="utf-8")
     second = create_proposals(root)[0]
     transition(root, second["adr_id"], "accept", actor="reviewer")
     project_id = json.loads((root / "config.json").read_text())["project_id"]
@@ -340,13 +331,13 @@ def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(
     assert "external ADR" in texts
 
 
-def test_walton_instructions_include_accepted_adr_critical_review():
+def test_walton_instructions_trace_critical_question_evidence():
     skill = Path(__file__).parents[1] / "src/kataliarc/templates/skills/walton/SKILL.md"
     text = skill.read_text(encoding="utf-8")
-    assert "toulmin-input.json" in text
+    assert "walton-schemes.json" in text
     assert "policy-matches.json" in text
     assert "Historical ADRs are contextual evidence" in text
-    assert "transfer to the current design remains a hypothesis" in text
+    assert "qualify its applicability to the current design" in text
 
 
 def test_remote_index_retry_finds_existing_stable_index_key_without_duplicate_upload():
