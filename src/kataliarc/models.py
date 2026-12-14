@@ -38,7 +38,6 @@ class DecisionOutcome:
     selected_alternative_id: Optional[str] = None
     status: Literal["definitivo", "provisional", "indeterminado"] = "indeterminado"
     tradeoffs: list[str] = field(default_factory=list)
-    risks: list[str] = field(default_factory=list)
     unresolved_questions: list[str] = field(default_factory=list)
     rationale: str = ""
 
@@ -89,21 +88,3 @@ def blocked_scenarios(context: dict) -> dict[str, dict]:
                 "priority": scenario.get("priority", "pendiente"),
             }
     return blocked
-
-
-def requires_indeterminate_recommendation(blocked: dict[str, dict]) -> bool:
-    return any(scenario["mandatory"] or scenario["priority"] == "A" for scenario in blocked.values())
-
-
-def blocked_tactic_ids(tactics: dict, blocked: dict[str, dict]) -> set[str]:
-    if not blocked:
-        return set()
-    arguments = tactics.get("scenario_arguments", [])
-    if not isinstance(arguments, list):
-        return set()
-    return {
-        argument["tactic_id"]
-        for argument in arguments
-        if isinstance(argument, dict) and isinstance(argument.get("scenario_id"), str)
-        and argument["scenario_id"] in blocked and isinstance(argument.get("tactic_id"), str)
-    }

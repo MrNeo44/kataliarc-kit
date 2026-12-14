@@ -638,6 +638,28 @@ def test_update_removes_unmodified_obsolete_kazman_skill(tmp_path, monkeypatch, 
     assert rel not in json.loads(manifest_path.read_text())["files"]
 
 
+def test_update_archives_the_retired_managed_walton_resources(tmp_path, monkeypatch):
+    import hashlib
+
+    from kataliarc.management import update
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    manifest_path = tmp_path / ".kataliarc/managed-files.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    paths = [".kataliarc/metamodel/walton-rubric.json", ".kataliarc/schemas/walton-rubric.schema.json"]
+    for name in paths:
+        resource = tmp_path / name
+        resource.write_text("{}", encoding="utf-8")
+        manifest["files"][name] = hashlib.sha256(resource.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert update(tmp_path, yes=True) == 0
+    for name in paths:
+        assert not (tmp_path / name).exists()
+        assert (tmp_path / f"{name}.kataliarc-backup").read_text(encoding="utf-8") == "{}"
+    assert (tmp_path / ".kataliarc/metamodel/walton-schemes.json").is_file()
+
+
 def test_cli_all_workflow_commands_and_noninteractive_guard(tmp_path):
     env = dict(__import__("os").environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
     init = subprocess.run([sys.executable, "-m", "kataliarc.cli", "init", "--agent", "copilot", "--directory", str(tmp_path), "--language", "en"], capture_output=True, text=True, env=env)
@@ -645,7 +667,7 @@ def test_cli_all_workflow_commands_and_noninteractive_guard(tmp_path):
     for command in ("validate", "status"):
         result = subprocess.run([sys.executable, "-m", "kataliarc.cli", command], cwd=tmp_path, capture_output=True, text=True, env=env)
         assert result.returncode == 0, f"{command}: {result.stderr}"
-    for role, action in (("pohl", "elicit"), ("pohl", "prioritize"), ("toulmin", "design"), ("walton", "evaluate"), ("walton", "review"), ("walton", "decide")):
+    for role, action in (("pohl", "elicit"), ("pohl", "prioritize"), ("toulmin", "design"), ("walton", "evaluate"), ("walton", "decide")):
         result = subprocess.run([sys.executable, "-m", "kataliarc.cli", role, action, "--help"], cwd=tmp_path, capture_output=True, text=True, env=env)
         assert result.returncode == 0, f"{role} {action}: {result.stderr}"
     assert subprocess.run([sys.executable, "-m", "kataliarc.cli", "kazman", "evaluate"], cwd=tmp_path, capture_output=True, text=True, env=env).returncode == 2

@@ -26,36 +26,18 @@ flowchart TB
   subgraph Toulmin[Toulmin — design and argue]
     T1["Elicit experience and heuristics, identify obstacles and policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4), keep all applicable tactics per policy"]
     T1 --> T2["Propose tactics (catalog or derived); explain mechanisms and interactions"]
-    T2 --> T3[Assemble alternatives with one tactic per policy used]
+    T2 --> T3[Generate all one-tactic-per-policy combinations and record priority trade-offs]
     T3 --> T4[Argue claims with grounds, warrant, backing, qualifier, and rebuttal]
     T4 --> K1
   end
 
-  subgraph WaltonEvaluation[Walton — evaluate, critically review, and recommend]
-    K1[Assess each complete alternative with C1–C6 per scenario]
-    K1 --> K2[Record evidence, assumptions and qualitative judgments]
-    K2 --> K3[Validate evidence references and scope]
-    K3 --> K31[Record supported risks, no risks, sensitivity and trade-offs]
-    K31 --> W1
-    W4 --> K32[Revise challenged assessments and preserve prior versions]
-    K32 --> Rule{Calculate action with R1–R4}
-    Rule -- MODIFICAR --> Bound{Refinement budget remains?}
-    Bound -- Yes --> T2
-    Bound -- No --> K5
-    Rule -- POSPONER: record missing facts --> K5
-    Rule -- DESCARTAR: record confirmed impediment --> K5
-    Rule -- MANTENER: retain for comparison --> K5[Compare retained candidates and explain all outcomes]
-    K5 --> K6[Record rationale, limits, open questions, and decision status]
-    K6 --> K7[Persist ADR proposal as PROPOSED]
-    K7 --> U1
+  subgraph WaltonEvaluation[Walton — evaluate arguments]
+    K1[Classify each applicable Toulmin argument by scheme]
+    K1 --> K2[Answer the critical questions with recorded evidence]
+    K2 --> K3[Calculate worst values, R1–R4 actions, and scenario comparison]
   end
-
-  subgraph WaltonReview[Walton — critical review]
-    W1[Apply Walton questions to practical, causal, analogy, expert, and consequence claims]
-    W1 --> W3[Record answers, claim references, evidence, objections, and outcomes]
-    W3 --> W4
-    W4[Record the critical review and remaining objections]
-  end
+  K3 --> K7[Persist ADR proposal as PROPOSED]
+  K7 --> U1
 
   subgraph UserApproval[User / authorized decision maker]
     U1[Review a specific ADR version]
@@ -83,4 +65,4 @@ flowchart TB
   end
 
   classDef gate fill:#fff2cc,stroke:#9a7b19,color:#222;
-  class P4,P6,K4,U2,R2,R5 gate;
+  class P4,P6,U2,R2,R5 gate;

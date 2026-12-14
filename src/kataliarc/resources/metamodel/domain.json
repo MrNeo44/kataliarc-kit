@@ -9,7 +9,8 @@
     "Keep traceability between business goals, requirements, the architectural problem, quality scenarios, alternatives, assessments, and decisions.",
     "Record provenance and distinguish documented evidence, inference or hypothesis, and unknown information.",
     "Distinguish qualitative criterion judgments from verified compliance with a scenario response measure.",
-    "Do not infer client priorities. A stakeholder representative must confirm priority values."
+    "Do not infer client priorities. A stakeholder representative must confirm priority values.",
+    "The discarded_alternatives array in tactics.json records DiscardedAlternative entries from T3."
   ],
   "enums": {
     "priority": [
@@ -42,7 +43,7 @@
       "INDEXED",
       "FAILED"
     ],
-    "criterion_value": [
+    "evaluation_value": [
       "CUMPLE",
       "REQUIERE_AJUSTE",
       "NO_CUMPLE",
@@ -323,6 +324,8 @@
     "TacticInteraction": {
       "description": "A positive, negative, or conditional interaction among tactics and affected scenarios.",
       "attributes": {
+        "id": "string",
+        "tactic_ids": "string[]",
         "kind": "string",
         "mechanism": "string",
         "positive_effects": "string[]",
@@ -341,7 +344,18 @@
         "assembly_relations": "string[]",
         "assumptions": "string[]",
         "tactic_ids": "string[]",
-        "covered_obstacle_ids": "string[]"
+        "covered_obstacle_ids": "string[]",
+        "policy_assignments": "object mapping each used policy ID to its tactic ID",
+        "uncovered_scenario_ids": "string[]",
+        "tradeoffs": "TradeOff[]"
+      }
+    },
+    "DiscardedAlternative": {
+      "description": "An assembled tactic combination that has an unresolvable mandatory conflict.",
+      "attributes": {
+        "tactic_ids": "string[]",
+        "reason": "unresolvable_mandatory_conflict",
+        "interaction_id": "string"
       }
     },
     "ArchitecturalRisk": {
@@ -369,8 +383,12 @@
         "affected_scenario_ids": "string[]",
         "decision_id": "string",
         "property": "string",
-        "positive_effects": "object[]",
-        "negative_effects": "object[]",
+        "positive_effects": "object[] or scenario ID strings for priority_conflict",
+        "negative_effects": "object[] or scenario ID strings for priority_conflict",
+        "origin": "priority_conflict for a trade-off generated during assembly",
+        "interaction_id": "string",
+        "favored_tactic_id": "string",
+        "removed_tactic_id": "string",
         "shared_mechanism": "string",
         "business_priorities": "object[]",
         "assumptions": "string[]",
@@ -379,14 +397,39 @@
       }
     },
     "ScenarioAssessment": {
-      "diagram_name": "AlternativeAssessment",
-      "description": "Six traceable Walton judgments for one complete alternative and one quality scenario.",
+      "description": "The applicable argument assessments for one alternative and quality scenario.",
       "attributes": {
         "alternative_id": "string",
         "scenario_id": "string",
-        "tactic_ids": "string[]",
-        "criteria": "object keyed by C1 through C6 with criterion value, justification, evidence, and assumptions",
-        "critical_question_assessments": "CriticalQuestionAssessment[]"
+        "argument_assessments": "ArgumentAssessment[]"
+      }
+    },
+    "ArgumentAssessment": {
+      "description": "The critical-question evaluation of a Toulmin argument under one scheme.",
+      "attributes": {
+        "argument_ref": "string",
+        "scheme": "ArgumentationScheme.id",
+        "answers": "CriticalQuestionAnswer[]"
+      }
+    },
+    "CriticalQuestionAnswer": {
+      "description": "An answer to a critical question, traceable to recorded evidence.",
+      "attributes": {
+        "cq_id": "string",
+        "answer": "string or null",
+        "result": "SATISFIED | DEFEATED | OPEN | MITIGATED",
+        "evidence_refs": "object[]",
+        "mitigation": "string"
+      }
+    },
+    "ArgumentationScheme": {
+      "description": "An argument pattern and its critical questions, sourced to Cañete et al. (2016) or Walton, Reed & Macagno (2008).",
+      "attributes": {
+        "id": "string",
+        "source": "object",
+        "premises": "string[]",
+        "conclusion": "string",
+        "critical_questions": "object[]"
       }
     },
     "DecisionRationale": {
@@ -435,32 +478,30 @@
       }
     },
     "ADRContent": {
-      "description": "Structured decision content that preserves the evidence chain from business context through assessment and review.",
+      "description": "Structured decision content linking context, arguments, critical-question answers, and their calculated outcomes.",
       "attributes": {
         "architectural_problem": "string or object",
         "business_context_and_objectives": "object",
         "quality_scenarios": "QualityScenario[]",
         "constraints": "ArchitecturalConstraint[]",
+        "selected_alternative_id": "string or null",
         "selected_tactics": "ArchitecturalTactic[]",
         "alternatives_considered": "object",
-        "recommended_decision": "string or object",
+        "blocked_scenarios": "object[]",
         "toulmin_arguments": "ArchitecturalArgument[]",
-        "qualitative_scenario_assessments": "ScenarioAssessment[]",
+        "alternative_results": "AlternativeEvaluationResult[] with scenario_assessments",
+        "comparison": "object",
         "evaluation_method": "object",
-        "risks_and_sensitivities": "object",
-        "tradeoffs": "TradeOff[]",
-        "walton_critical_questions": "object[]",
-        "objections_and_counterarguments": "object[]",
-        "evidence_and_references": "object",
-        "assumptions_and_uncertainties": "string[]",
-        "expected_consequences": "string[]",
-        "pending_verification": "object",
-        "alternative_results": "AlternativeEvaluationResult[]"
+        "evidence_and_references": "object"
       }
     },
     "ArchitecturalArgument": {
       "description": "A traceable argument for an architectural claim using grounds, warrant, backing, qualifier, and rebuttal.",
       "attributes": {
+        "id": "string",
+        "scenario_id": "string",
+        "tactic_id": "string",
+        "alternative_id": "string",
         "claim": "string",
         "grounds": "string[]",
         "warrant": "string",
@@ -478,61 +519,18 @@
         "scenario_ids": "string[]"
       }
     },
-    "SensitivityPoint": {
-      "description": "An architectural property whose variation may materially affect a quality-scenario response; candidates are explicitly labeled.",
-      "attributes": {
-        "id": "string",
-        "property": "string",
-        "scenario_id": "string",
-        "response_measure": "object or string",
-        "causal_mechanism": "string",
-        "variation_effect": "string",
-        "status": "SUPPORTED | CANDIDATE",
-        "evidence": "object[]",
-        "alternative_id": "string"
-      }
-    },
-    "CriticalQuestionAssessment": {
-      "description": "A recorded Walton critical question applied to a specific claim, with response and evidence.",
-      "attributes": {
-        "scheme": "string",
-        "question": "string",
-        "claim_ref": "string",
-        "answer": "string",
-        "result": "supported | challenged | unresolved",
-        "evidence_refs": "string[]",
-        "objection": "string or null"
-      }
-    },
-    "EvaluationIteration": {
-      "description": "A bounded Toulmin refinement and Walton reevaluation event; stores artifact-level observations, not private model reasoning.",
-      "attributes": {
-        "iteration": "integer",
-        "action": "string",
-        "observation": "string",
-        "source_artifacts": "string[]",
-        "outcome": "string"
-      }
-    },
     "AlternativeEvaluationResult": {
-      "description": "Deterministic consolidation of all scenario judgments for one alternative and its tactics.",
+      "description": "Consolidation of critical-question answers by argument, scenario, and alternative.",
       "attributes": {
         "alternative_id": "string",
-        "scenario_ids": "string[]",
         "tactic_ids": "string[]",
-        "criteria": "object keyed by C1 through C6",
+        "scenario_results": "object[]",
+        "value": "evaluation_value",
+        "rule": "R1 | R2 | R3 | R4",
         "action": "alternative_action",
-        "rule": "R1 | R2 | R3 | R4"
-      }
-    },
-    "ArchitecturalNonRisk": {
-      "description": "A justified absence of a risk under the stated conditions and evidence.",
-      "attributes": {
-        "id": "string",
-        "decision_id": "string",
-        "scenario_ids": "string[]",
-        "justification": "string",
-        "evidence": "object[]"
+        "mitigations": "object[]",
+        "open_cqs": "CriticalQuestionAnswer[] with argument and scenario references",
+        "tradeoffs": "TradeOff[]"
       }
     }
   },
@@ -774,7 +772,7 @@
       "from": "ArchitecturalAlternative",
       "to": "TradeOff",
       "name": "has_tradeoff",
-      "meaning": "Alternatives may involve trade-offs."
+      "meaning": "An alternative records the trade-offs of removing tactics during assembly with origin priority_conflict."
     },
     {
       "from": "ArchitecturalDecision",
@@ -838,12 +836,6 @@
     },
     {
       "from": "ADRContent",
-      "to": "ArchitecturalRisk",
-      "name": "records_risks",
-      "meaning": "ADR content records risks and sensitivity points."
-    },
-    {
-      "from": "ADRContent",
       "to": "TradeOff",
       "name": "records_tradeoffs",
       "meaning": "ADR content records accepted trade-offs."
@@ -873,28 +865,34 @@
       "meaning": "Each assessment refers to exactly one alternative and one scenario."
     },
     {
-      "from": "ArchitecturalAlternative",
-      "to": "SensitivityPoint",
-      "name": "has_candidate_or_supported_sensitivity",
-      "meaning": "An alternative may expose properties whose variation affects scenario responses."
+      "from": "ScenarioAssessment",
+      "to": "ArgumentAssessment",
+      "name": "contains",
+      "meaning": "Each scenario assessment evaluates the applicable arguments."
     },
     {
-      "from": "ScenarioAssessment",
-      "to": "CriticalQuestionAssessment",
-      "name": "is_critically_reviewed_by",
-      "meaning": "Critical questions challenge the assessment and its causal justification."
+      "from": "ArgumentAssessment",
+      "to": "ArchitecturalArgument",
+      "name": "evaluates",
+      "meaning": "argument_ref identifies the Toulmin argument being tested."
     },
     {
-      "from": "ScenarioAssessment",
-      "to": "EvaluationIteration",
-      "name": "may_be_revised_in",
-      "meaning": "Assessment revisions retain traceable iteration history."
+      "from": "ArgumentAssessment",
+      "to": "ArgumentationScheme",
+      "name": "uses_scheme",
+      "meaning": "Each argument assessment selects the scheme that matches the backing."
+    },
+    {
+      "from": "ArgumentAssessment",
+      "to": "CriticalQuestionAnswer",
+      "name": "answers",
+      "meaning": "Record one answer for every critical question of the selected scheme."
     },
     {
       "from": "ScenarioAssessment",
       "to": "AlternativeEvaluationResult",
       "name": "consolidates",
-      "meaning": "Each alternative result consolidates its scenario judgments by rule priority."
+      "meaning": "The worst scenario value determines the alternative's value and action."
     },
     {
       "from": "ADRContent",

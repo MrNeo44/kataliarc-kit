@@ -91,7 +91,7 @@ RECORD_INSTRUCTIONS = """<!-- KatalIArc managed -->
 Use `.kataliarc/` as the architecture decision record. Preserve traceability and uncertainty labels. Record hypotheses and evidence separately, and distinguish qualitative judgments from verified compliance. Keep decisions provisional when evidence or stakeholder confirmation is missing.
 """
 COMMON_INSTRUCTIONS = RECORD_INSTRUCTIONS + """
-Use the installed methodology guides to carry out the requested phase. Apply `kataliarc-pohl` for elicitation and the utility tree, `kataliarc-toulmin` for architectural design and argumentation, and `kataliarc-walton` for scenario evaluation, critical review, and recommendations.
+Use the installed methodology guides to carry out the requested phase. Apply `kataliarc-pohl` for elicitation and the utility tree, `kataliarc-toulmin` for architectural design and argumentation, and `kataliarc-walton` for evaluation of Toulmin's arguments with the critical questions of each scheme.
 """
 ADAPTERS: dict[str, type[BaseAdapter]] = {}
 

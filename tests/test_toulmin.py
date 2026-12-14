@@ -1215,7 +1215,7 @@ def test_obstacle_metamodel_and_skill_mirrors():
     for role in ("toulmin", "walton"):
         template = (package / f"templates/skills/{role}/SKILL.md").read_bytes()
         assert template == (root / f".agents/skills/kataliarc-{role}/SKILL.md").read_bytes()
-        assert b"policies.json" in template
+        assert (b"policies.json" if role == "toulmin" else b"walton-schemes.json") in template
     skill = (package / "templates/skills/toulmin/SKILL.md").read_text(encoding="utf-8")
     assert all(f"**Q{number}.**" in skill for number in range(1, 6))
     assert all(fragment in skill for fragment in (
@@ -1224,7 +1224,7 @@ def test_obstacle_metamodel_and_skill_mirrors():
     ))
     assert "choose one tactic whose mechanism satisfies each retained policy" not in skill
     walton = (package / "templates/skills/walton/SKILL.md").read_text(encoding="utf-8")
-    assert "compare those tactics' mechanisms and evidence for that policy" in walton
+    assert "compensation" in walton and "tradeoffs" in walton
     domain = json.loads((package / "resources/metamodel/domain.json").read_text(encoding="utf-8"))
     assert set(domain["entities"]["Obstacle"]["attributes"]) == {
         "id", "scenario_id", "description", "evidence_status", "provenance",

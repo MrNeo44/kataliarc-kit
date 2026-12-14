@@ -137,31 +137,37 @@
             "constraints",
             "selected_tactics",
             "alternatives_considered",
-            "recommended_decision",
             "toulmin_arguments",
-            "qualitative_scenario_assessments",
             "evaluation_method",
-            "risks_and_sensitivities",
-            "tradeoffs",
-            "walton_critical_questions",
-            "objections_and_counterarguments",
-            "evidence_and_references",
-            "assumptions_and_uncertainties",
-            "expected_consequences",
-            "pending_verification",
-            "evaluation_iterations",
-            "unresolved_evaluation_requests"
+            "evidence_and_references"
           ],
           "properties": {
-            "evaluation_iterations": {
-              "type": "array"
-            },
-            "unresolved_evaluation_requests": {
-              "type": "array"
-            },
             "alternative_results": {
               "type": "array"
+            },
+            "comparison": {
+              "type": "object"
             }
+          },
+          "if": {
+            "properties": {
+              "evaluation_method": {
+                "properties": {
+                  "kind": {
+                    "const": "critical_question_schemes"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "alternative_results",
+              "comparison"
+            ]
           }
         },
         "source_artifacts": {
