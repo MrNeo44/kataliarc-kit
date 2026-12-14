@@ -5,6 +5,7 @@ import pytest
 
 from kataliarc import cli
 from kataliarc.adr import (
+    compose_sections,
     create_proposals,
     load_adr,
     metadata_for,
@@ -125,6 +126,26 @@ def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     assert [item["id"] for item in sections["selected_tactics"]] == ["T-01"]
     refs = sections["evidence_and_references"]["historical_adr_refs"]
     assert [item["evidence_id"] for item in refs] == ["ADR-kept"]
+
+
+def test_policy_based_adr_selects_tactics_from_its_alternative(tmp_path, monkeypatch):
+    root = initialize(tmp_path, monkeypatch)
+    prepare_analysis(root)
+    tactics_path = root / "tactics.json"
+    tactics = json.loads(tactics_path.read_text(encoding="utf-8"))
+    tactics["tactics"] = [{"id": tid, "satisfies_policy_ids": ["POL-01"]} for tid in ("T-01", "T-02", "T-03")]
+    tactics["alternatives"][0]["tactic_ids"] = ["T-01"]
+    tactics["alternatives"][1]["tactic_ids"] = ["T-02"]
+    tactics_path.write_text(json.dumps(tactics), encoding="utf-8")
+    evaluation_path = root / "evaluation.json"
+    evaluation = json.loads(evaluation_path.read_text(encoding="utf-8"))
+    evaluation["assessments"][1]["tactic_ids"] = ["T-02"]
+    evaluation_path.write_text(json.dumps(evaluation), encoding="utf-8")
+
+    sections = compose_sections(root, {"selected_alternative_id": "ALT-02"})
+    assert [item["id"] for item in sections["selected_tactics"]] == ["T-02"]
+    (root / "decision.json").write_text('{"selected_alternative_id": null}', encoding="utf-8")
+    assert compose_sections(root)["selected_tactics"] == []
 
 
 def test_proposed_and_rejected_adrs_are_never_indexed(tmp_path, monkeypatch):

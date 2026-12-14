@@ -1,4 +1,4 @@
-"""Validate Toulmin's obstacles, policies, and chosen tactics."""
+"""Validate Toulmin's obstacles, policies, tactics, and alternatives."""
 from __future__ import annotations
 
 from collections import Counter
@@ -222,17 +222,16 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
             if isinstance(match, dict) and isinstance(match.get("id"), str) and match.get("within_cutoff") is True
         }
 
-    obstacles_by_tactic: dict[str, set[str]] = {}
+    policies_by_tactic: dict[str, set[str]] = {}
     evidence_only_tactics = set()
-    satisfied_by: dict[str, str] = {}
     for tactic in tactics.get("tactics", []):
         tactic_id = tactic.get("id")
         if not isinstance(tactic_id, str) or not tactic_id.strip():
             errors.append("tactics.json: each proposed tactic needs an ID")
             continue
-        if tactic_id in obstacles_by_tactic:
+        if tactic_id in policies_by_tactic:
             errors.append(f"tactics.json: duplicate tactic ID {tactic_id}")
-        obstacles_by_tactic[tactic_id] = set()
+        policies_by_tactic[tactic_id] = set()
         origin = tactic.get("candidate_origin")
         if origin is None:
             if tactic_id in generalized:
@@ -248,17 +247,15 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
             ))
         elif "policy_id" in origin and origin["policy_id"] not in satisfied:
             errors.append(f"tactics.json: {tactic_id} candidate_origin.policy_id must be one of its satisfied policies")
-        for policy_id in sorted(satisfied):
-            if policy_id not in retained_policies:
-                errors.append(f"tactics.json: {tactic_id} satisfies unknown or discarded policy {policy_id}")
-                continue
-            chosen = satisfied_by.setdefault(policy_id, tactic_id)
-            if chosen != tactic_id:
-                errors.append(f"tactics.json: {policy_id} is claimed by both {chosen} and {tactic_id}")
-            obstacles_by_tactic[tactic_id].add(retained_policies[policy_id])
+        policies_by_tactic[tactic_id] = satisfied & retained_policies.keys()
+        errors.extend(
+            f"tactics.json: {tactic_id} satisfies unknown or discarded policy {policy_id}"
+            for policy_id in sorted(satisfied - retained_policies.keys())
+        )
+    satisfied_policies = set().union(*policies_by_tactic.values())
     errors.extend(
         f"tactics.json: retained policy {policy_id} must be satisfied by a tactic or discarded"
-        for policy_id in sorted(retained_policies.keys() - satisfied_by.keys())
+        for policy_id in sorted(retained_policies.keys() - satisfied_policies)
     )
 
     for alternative in tactics.get("alternatives", []):
@@ -266,6 +263,12 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
         members = alternative.get("tactic_ids", [])
         for tactic_id in sorted(evidence_only_tactics.intersection(members)):
             errors.append(f"tactics.json: {alternative_id} uses {tactic_id} without a chosen policy assignment")
+        alternative_policies: dict[str, str] = {}
+        for tactic_id in members:
+            for policy_id in sorted(policies_by_tactic.get(tactic_id, ())):
+                first_tactic = alternative_policies.setdefault(policy_id, tactic_id)
+                if tactic_id != first_tactic:
+                    errors.append(f"tactics.json: {alternative_id} uses both {first_tactic} and {tactic_id} for {policy_id}")
         if "covered_obstacle_ids" not in alternative:
             errors.append(f"tactics.json: {alternative_id} needs covered_obstacle_ids")
         declared = set(alternative.get("covered_obstacle_ids", []))
@@ -273,7 +276,7 @@ def validate_policy_coverage(tactics: dict, hypotheses: dict, report: dict) -> l
             errors.append(f"tactics.json: {alternative_id} is missing obstacles: {', '.join(sorted(retained_obstacles - declared))}")
         if declared - retained_obstacles:
             errors.append(f"tactics.json: {alternative_id} lists unknown or discarded obstacles: {', '.join(sorted(declared - retained_obstacles))}")
-        covered = set().union(*(obstacles_by_tactic.get(tactic_id, set()) for tactic_id in members))
+        covered = {retained_policies[policy_id] for policy_id in alternative_policies}
         if declared - covered:
             errors.append(f"tactics.json: {alternative_id} lists obstacles without a member tactic: {', '.join(sorted(declared - covered))}")
     return errors

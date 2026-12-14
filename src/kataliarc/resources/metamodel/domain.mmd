@@ -353,9 +353,9 @@ classDiagram
   PolicyMatch "0..*" --> "1" ArchitecturalTactic : points_to
   ArchitecturalPolicy "1" --> "0..*" ADRMatch : has_adr_match
   ADRMatch "0..*" --> "1" ExplicitArchitecturalKnowledge : points_to
-  ArchitecturalPolicy "0..*" --> "0..1" ArchitecturalTactic : satisfied_by
+  ArchitecturalPolicy "0..*" --> "0..*" ArchitecturalTactic : satisfied_by
   ArchitecturalTactic "1" --> "1" Mechanism : implements
-  ArchitecturalPolicy "0..*" ..> "0..1" Mechanism : satisfied by
+  ArchitecturalPolicy "0..*" ..> "0..*" Mechanism : satisfied by
   UtilityTreeBranch --> QualityScenario : indexes scenario IDs
   ArchitecturalKnowledge --> ArchitecturalProblem : may inform
   ArchitecturalKnowledge <|-- ExplicitArchitecturalKnowledge
@@ -402,7 +402,7 @@ classDiagram
 
   note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
   note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies."
-  note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions."
+  note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions. Several tactics may satisfy a policy; each alternative uses one tactic per policy."
   note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
   note for ADRMatch "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded."
   note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; not a separate entity in domain.json. Search compares each policy with this text."

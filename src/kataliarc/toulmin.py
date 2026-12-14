@@ -153,23 +153,26 @@ def collect_scenarios(artifacts_dir: Path) -> tuple[list[dict], list[dict], list
     return result, constraints, questions
 
 
-def _merge_hits(hits: list[dict], query_id: str, policy_id: str) -> list[dict]:
+def _merge_hits(hits: list[dict], query_id: str, policy_id: str, warnings: list[str]) -> list[dict]:
     mapping = {}
     for hit in hits:
-        score = hit.get("score")
-        if type(score) not in (int, float) or not math.isfinite(score):
-            continue
         file_id = str(hit.get("file_id") or hit.get("filename") or "unknown-file")
         text = str(hit.get("text", ""))
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+        evidence_id = f"ADR-{file_id}-{digest}"
+        score = hit.get("score")
+        if type(score) not in (int, float) or not math.isfinite(score):
+            warnings.append(f"{policy_id}: missing or invalid store score for {evidence_id}. Using 0.0.")
+            score = 0.0
         key = (file_id, digest)
         if key not in mapping or score > mapping[key]["score"]:
             mapping[key] = {
                 **hit,
-                "evidence_id": f"ADR-{file_id}-{digest}",
+                "score": score,
+                "evidence_id": evidence_id,
                 "retrieved_via": [{"query_id": query_id, "route": "policy_to_adr", "policy_id": policy_id}],
             }
-    return sorted(mapping.values(), key=lambda item: (-item["score"], item["evidence_id"]))
+    return sorted(mapping.values(), key=lambda item: item["score"], reverse=True)
 
 
 def _accepted_adr_hits(hits: list[dict], artifacts_dir: Path) -> list[dict]:
@@ -285,7 +288,7 @@ def _retrieve_policy_adrs(
         query = {"id": query_id, "route": "policy_to_adr", "policy_id": policy_id, "query": policy["description"]}
         try:
             found = retriever.search(query["query"], max_results=settings["adr_candidates_per_query"])
-            ranked = _merge_hits(_accepted_adr_hits(found, artifacts_dir), query_id, policy_id)
+            ranked = _merge_hits(_accepted_adr_hits(found, artifacts_dir), query_id, policy_id, retrieval["warnings"])
         except Exception as exc:
             # Keep failure output safe and continue without this historical evidence.
             retrieval["warnings"].append(f"{query_id} for {policy_id} failed ({type(exc).__name__}).")
@@ -490,17 +493,20 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             "Produce candidate tactics and assembled design alternatives in .kataliarc/tactics.json, "
             "plus .kataliarc/tactics.md and .kataliarc/alternatives.md. Cite the EXP-NN and HEU-NN records you use in each argument's source_refs. "
             "Apply Q1–Q5 to any tactics first identified during ADR review. "
-            "After both reviews, choose one tactic whose mechanism satisfies each retained policy. A tactic may satisfy several policies. "
-            "If a policy needs two tactics, split it for the distinct causes and rerun matching and review. Keep at least one policy per retained obstacle. "
-            "Keep every generalized_to target in tactics.json. If a target was not chosen for any policy, omit its satisfies_policy_ids "
-            "and candidate_origin and leave it out of alternatives. "
+            "After both reviews, keep every tactic that passes Q1–Q5 for a policy. Several tactics may satisfy the same policy. "
+            "Record each kept tactic with satisfies_policy_ids and its support. Do not choose among them here. "
+            "If a policy needs two tactics together, split it for the distinct causes and rerun matching and review. Keep at least one policy per retained obstacle. "
+            "Keep every generalized_to target in tactics.json. Reserve satisfies_policy_ids, candidate_origin, and alternative membership "
+            "for tactics that pass Q1–Q5 for at least one policy. "
             "Preserve the hypotheses and record discarded_obstacles and discarded_policies with their IDs and justifications. "
-            "Set satisfies_policy_ids and candidate_origin on every chosen tactic in tactics.json. Use match_type policy "
-            "with a current within-cutoff match in policy_match_ids or the kept ADR evidence in adr_evidence_ids for each satisfied policy, "
-            "or derived with its originating policy_id and a justification for all satisfied policies. "
+            "For candidate_origin, use match_type policy with a current within-cutoff match in policy_match_ids or the kept ADR evidence "
+            "in adr_evidence_ids for each satisfied policy, or derived with its originating policy_id and a justification for all satisfied policies. "
             "Keep design based on noncritical assumptions provisional. "
             "At T3, give each alternative an id, its complete tactic_ids, and covered_obstacle_ids for every retained obstacle. "
-            "Resolve each obstacle through a policy satisfied by a member tactic. Use different resolutions of an obstacle to distinguish alternatives. "
+            "Resolve each obstacle through a policy satisfied by a member tactic. Each alternative uses one tactic per policy it relies on. "
+            "Alternatives may differ in the policy chosen for an obstacle or in the tactic chosen for a policy. "
+            "When two kept tactics satisfy the same policy and the data needed to decide is missing, place them in different alternatives. "
+            "Keep any retained tactic unused by all alternatives in the tactics array and note it in tactics.md. "
             "At T4, cite scenario → obstacle → policy → match (score) → tactic and its mechanism in backing for catalog tactics. "
             "If the catalog tactic came from ADR generalization, cite the ADR match in this trace. "
             "For a derived tactic, cite the obstacle, policy, tactic's mechanism, and derivation evidence. "
@@ -568,18 +574,21 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         "Produce tácticas candidatas y alternativas de diseño ensambladas en .kataliarc/tactics.json, "
         "además de .kataliarc/tactics.md y .kataliarc/alternatives.md. Cita los registros EXP-NN y HEU-NN que uses en los source_refs de cada argumento. "
         "Aplica Q1–Q5 a las tácticas identificadas durante la revisión de ADR. "
-        "Después de ambas revisiones, elige una táctica cuyo mecanismo satisfaga cada política retenida. Una táctica puede satisfacer varias políticas. "
-        "Si una política requiere dos tácticas, divídela por causa y repite la búsqueda y revisión. Conserva al menos una política por obstáculo retenido. "
-        "Mantén cada táctica citada en generalized_to dentro de tactics.json. Si no se eligió para ninguna política, omite sus campos "
-        "satisfies_policy_ids y candidate_origin y déjala fuera de las alternativas. "
+        "Después de ambas revisiones, conserva todas las tácticas que pasen Q1–Q5 para una política. Varias tácticas pueden satisfacer la misma política. "
+        "Registra cada táctica conservada con satisfies_policy_ids y su respaldo. No elijas entre ellas todavía. "
+        "Si una política requiere dos tácticas juntas, divídela por causa y repite la búsqueda y revisión. Conserva al menos una política por obstáculo retenido. "
+        "Mantén cada táctica citada en generalized_to dentro de tactics.json. Reserva satisfies_policy_ids, candidate_origin y la inclusión en alternativas "
+        "para las tácticas que pasen Q1–Q5 para al menos una política. "
         "Preserva las hipótesis y registra discarded_obstacles y discarded_policies con sus IDs y justificaciones. "
-        "Registra satisfies_policy_ids y candidate_origin en cada táctica elegida en tactics.json. Usa match_type policy con una coincidencia "
-        "vigente dentro del corte en policy_match_ids o evidencia de ADR conservada en adr_evidence_ids por cada política satisfecha, "
-        "o derived con el policy_id de origen y una justificación para todas las políticas satisfechas. "
+        "En candidate_origin, usa match_type policy con una coincidencia vigente dentro del corte en policy_match_ids o evidencia de ADR conservada "
+        "en adr_evidence_ids por cada política satisfecha, o derived con el policy_id de origen y una justificación para todas las políticas satisfechas. "
         "Mantén provisional el diseño basado en supuestos no críticos. "
         "En T3, registra el id, todos los tactic_ids y los covered_obstacle_ids de cada alternativa para todos los obstáculos retenidos. "
-        "Resuelve cada obstáculo mediante una política satisfecha por una táctica de la alternativa. Distingue alternativas eligiendo "
-        "distintas soluciones para un obstáculo. En T4, cita escenario → obstáculo → política → coincidencia (puntuación) → táctica y su mecanismo "
+        "Resuelve cada obstáculo mediante una política satisfecha por una táctica de la alternativa. Cada alternativa usa una táctica por cada política en la que se apoya. "
+        "Las alternativas pueden diferir en la política elegida para un obstáculo o en la táctica elegida para una política. "
+        "Cuando dos tácticas conservadas satisfagan la misma política y falten los datos para decidir, colócalas en alternativas distintas. "
+        "Mantén en el array tactics las tácticas conservadas que no se usen en ninguna alternativa y regístralo en tactics.md. "
+        "En T4, cita escenario → obstáculo → política → coincidencia (puntuación) → táctica y su mecanismo "
         "en backing para las tácticas del catálogo. Si la táctica surgió al generalizar un ADR, cita esa coincidencia de ADR en la cadena. "
         "Para las derivadas, cita el obstáculo, la política, el mecanismo de la táctica y la evidencia de la derivación. "
         "Cita por evidence_id los fragmentos conservados en backing si respaldan la táctica y en rebuttal si advierten en su contra. "

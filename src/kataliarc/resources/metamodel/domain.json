@@ -641,8 +641,8 @@
       "from": "ArchitecturalPolicy",
       "to": "ArchitecturalTactic",
       "name": "satisfied_by",
-      "cardinality": {"architectural_policy": "0..*", "architectural_tactic": "0..1"},
-      "meaning": "A policy has at most one chosen tactic whose mechanism satisfies it. A tactic may satisfy several policies."
+      "cardinality": {"architectural_policy": "0..*", "architectural_tactic": "0..*"},
+      "meaning": "Several tactics may satisfy a policy; each alternative uses one tactic per policy."
     },
     {
       "from": "UtilityTreeBranch",
