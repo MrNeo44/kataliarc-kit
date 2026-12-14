@@ -85,13 +85,50 @@ def _review_questions(review: dict) -> list:
     return questions
 
 
+def _historical_adr_refs(root: Path, tactics: dict) -> list[dict]:
+    report = _source(root, "policy-matches.json", {})
+    if isinstance(report, dict) and "adr_matches" in report:
+        kept = {
+            (item.get("policy_id"), item.get("evidence_id")) for item in tactics.get("adr_assessments", [])
+            if isinstance(item, dict) and item.get("status") == "kept"
+        }
+        evidence_ids = {
+            item.get("evidence_id") for item in report["adr_matches"]
+            if isinstance(item, dict) and item.get("within_cutoff") is True
+            and (item.get("policy_id"), item.get("evidence_id")) in kept
+        }
+    else:
+        report = _source(root, "toulmin-input.json", {})
+        evidence_ids = None
+    rag = report.get("rag", {}) if isinstance(report, dict) else {}
+    hits = rag.get("results", []) if isinstance(rag, dict) else []
+    refs = []
+    for hit in hits:
+        if not isinstance(hit, dict) or not isinstance(hit.get("attributes"), dict):
+            continue
+        attrs = hit["attributes"]
+        evidence_id = hit.get("evidence_id")
+        if evidence_ids is None:
+            if attrs.get("origin") != "kataliarc" or attrs.get("decision_status") != "ACCEPTED":
+                continue
+        elif evidence_id not in evidence_ids:
+            continue
+        refs.append({
+            "adr_id": hit.get("adr_id") or attrs.get("adr_id"),
+            "adr_version": attrs.get("adr_version"),
+            "source": hit.get("filename") or hit.get("file_id"),
+            **({"evidence_id": evidence_id} if evidence_id else {}),
+            "transfer_status": "contextual claim; validate for this project",
+        })
+    return refs
+
+
 def compose_sections(root: Path, proposal: dict | None = None) -> dict:
     context = _source(root, "context.json", {})
     context_notes = root / "context.md"
     tactics = _source(root, "tactics.json", {})
     evaluation = _source(root, "evaluation.json", {})
     review = _source(root, "review.json", {})
-    toulmin_input = _source(root, "toulmin-input.json", {})
     decision = _source(root, "decision.json", {})
     proposal = proposal if isinstance(proposal, dict) else {}
     scenarios = context.get("quality_scenarios", []) if isinstance(context, dict) else []
@@ -137,16 +174,10 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
         for row in evaluation.get("assessments", []) if isinstance(row, dict)
         for criterion, value in row.get("criteria", {}).items() if value.get("pending_information")
     ]
-    historical_refs = proposal.get("historical_adr_refs", [])
-    if not historical_refs and isinstance(toulmin_input, dict):
-        rag = toulmin_input.get("rag", {})
-        hits = rag.get("results", []) if isinstance(rag, dict) else []
-        historical_refs = [
-            {"adr_id": hit.get("attributes", {}).get("adr_id"), "adr_version": hit.get("attributes", {}).get("adr_version"), "source": hit.get("filename") or hit.get("file_id"), "transfer_status": "contextual claim; validate for this project"}
-            for hit in hits if isinstance(hit, dict) and isinstance(hit.get("attributes"), dict)
-            and hit["attributes"].get("origin") == "kataliarc"
-            and hit["attributes"].get("decision_status") == "ACCEPTED"
-        ]
+    historical_refs = proposal.get("historical_adr_refs") or _historical_adr_refs(root, tactics)
+    selected_tactics = tactics.get("tactics", [])
+    if tactics.get("adr_assessments"):
+        selected_tactics = [item for item in selected_tactics if isinstance(item, dict) and item.get("satisfies_policy_ids")]
     return {
         "architectural_problem": proposal.get("architectural_problem") or context.get("architectural_problem") or "Not explicitly recorded; clarify with stakeholders.",
         "business_context_and_objectives": {
@@ -158,7 +189,7 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
         },
         "quality_scenarios": scenario_records,
         "constraints": context.get("constraints", []),
-        "selected_tactics": proposal.get("selected_tactics") or tactics.get("tactics", []),
+        "selected_tactics": proposal.get("selected_tactics") or selected_tactics,
         "alternatives_considered": {
             "all": alternatives,
             "discarded": discarded,
@@ -281,13 +312,16 @@ def create_proposals(root: Path, proposals: list[dict] | None = None) -> list[di
         else:
             proposals = [{key: review[key] for key in ("title", "architectural_problem", "recommended_decision", "selected_alternative_id", "selected_tactics", "risks_and_sensitivities", "tradeoffs", "historical_adr_refs", "assumptions_and_uncertainties", "expected_consequences", "pending_verification") if isinstance(review, dict) and key in review}]
     pending = next((r for r in sorted(existing, key=lambda item: item.get("adr_id", ""), reverse=True) if r.get("status") == "UNDER_REVIEW"), None)
+    sources = ["context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json", "review.json", "decision.json", "toulmin-input.json"]
+    if (root / "policy-matches.json").is_file():
+        sources.append("policy-matches.json")
     created = []
     for index, proposal in enumerate(proposals, start=1):
         if pending and index == 1:
             record = pending
             version_number = max((v.get("version", 0) for v in record.get("versions", [])), default=0) + 1
             title = proposal.get("title") or record.get("current_version", {}).get("title", f"Architecture decision {record['adr_id']}")
-            version = {"version": version_number, "created_at": utc_now(), "title": title, "sections": compose_sections(root, proposal), "source_artifacts": ["context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json", "review.json", "decision.json", "toulmin-input.json"]}
+            version = {"version": version_number, "created_at": utc_now(), "title": title, "sections": compose_sections(root, proposal), "source_artifacts": sources}
             record.setdefault("versions", []).append(version)
             record["current_version"] = version
             _event(record, "PROPOSED", "walton", "Revision submitted for review", version=version_number)
@@ -296,7 +330,7 @@ def create_proposals(root: Path, proposals: list[dict] | None = None) -> list[di
         else:
             number = max([int(r["adr_id"].split("-")[1]) for r in existing if re.fullmatch(r"ADR-[0-9]{3,}", r["adr_id"])] + [0]) + 1
             adr_id = f"ADR-{number:03d}"
-            version = {"version": 1, "created_at": utc_now(), "title": proposal.get("title") or f"Architecture decision {adr_id}", "sections": compose_sections(root, proposal), "source_artifacts": ["context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json", "review.json", "decision.json", "toulmin-input.json"]}
+            version = {"version": 1, "created_at": utc_now(), "title": proposal.get("title") or f"Architecture decision {adr_id}", "sections": compose_sections(root, proposal), "source_artifacts": sources}
             config = _source(root, "config.json", {})
             record = {"adr_id": adr_id, "project_id": config.get("project_id", "unknown"), "origin": "kataliarc", "status": "PROPOSED", "created_at": version["created_at"], "updated_at": version["created_at"], "current_version": version, "versions": [version], "history": [{"status": "PROPOSED", "at": version["created_at"], "actor": "walton", "note": "ADR proposal generated after critical review."}], "approval_history": [], "indexing": {"status": "NOT_REQUESTED", "attempts": [], "history": [], "remote_resources": []}}
         _save(root, record)

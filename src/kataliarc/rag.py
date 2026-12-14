@@ -51,7 +51,34 @@ def load_rag_settings(config: dict, config_root: Path) -> dict:
         "provider": rag.get("provider", "openai-vector-store"),
         "vector_store_id": vector_store_id,
         "max_results": rag.get("max_results", 10),
-        "max_queries": rag.get("max_queries", 24),
+        "max_queries": rag.get("max_queries", 48),
+    }
+
+
+def load_policy_adr_settings(config: dict, config_root: Path) -> dict:
+    settings = load_rag_settings(config, config_root)
+    rag = config.get("rag")
+    options = rag if isinstance(rag, dict) else {}
+    candidates = options.get("adr_candidates_per_query", 20)
+    k_min = options.get("adr_k_min", 1)
+    k_max = options.get("adr_k_max", 5)
+    buffer = options.get("adr_buffer", 1)
+    min_score = options.get("adr_min_score", 0.5)
+    if type(candidates) is not int or not 1 <= candidates <= 50:
+        raise ValueError("rag.adr_candidates_per_query must be an integer from 1 to 50.")
+    if any(type(value) is not int for value in (k_min, k_max, buffer)) or not 1 <= k_min <= k_max or buffer < 0:
+        raise ValueError("Set integer rag ADR cutoff values with 1 <= adr_k_min <= adr_k_max and adr_buffer >= 0.")
+    if type(min_score) not in (int, float) or not 0 <= min_score <= 1:
+        raise ValueError("rag.adr_min_score must be a number from 0 to 1.")
+    if type(settings["max_queries"]) is not int or settings["max_queries"] < 0:
+        raise ValueError("rag.max_queries must be a nonnegative integer.")
+    return {
+        **settings,
+        "adr_candidates_per_query": candidates,
+        "adr_k_min": k_min,
+        "adr_k_max": k_max,
+        "adr_buffer": buffer,
+        "adr_min_score": min_score,
     }
 
 

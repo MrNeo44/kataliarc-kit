@@ -25,18 +25,21 @@ from kataliarc.toulmin import (
 
 
 class FakeRetriever:
-    def __init__(self):
+    def __init__(self, hits=None):
         self.queries = []
-
-    def search(self, query, *, max_results=10):
-        self.queries.append((query, max_results))
-        return [{
+        self.hits = hits if hits is not None else [{
             "file_id": "file-adr-1",
             "filename": "ADR-001.md",
+            "adr_id": "ADR-001",
             "score": 0.82,
             "text": "Historical decision: use a cache with bounded invalidation.",
             "source_ref": {"filename": "ADR-001.md"},
+            "attributes": {"source_type": "external_adr"},
         }]
+
+    def search(self, query, *, max_results=10):
+        self.queries.append((query, max_results))
+        return self.hits
 
 
 @pytest.fixture
@@ -110,32 +113,40 @@ def policy_project(tmp_path, policies=None, obstacles=None):
     return artifacts
 
 
-def test_toulmin_retrieves_adrs_in_two_steps_and_preserves_provenance(tmp_path, mock_embeddings):
+def test_toulmin_design_defers_adr_search_and_match_queries_each_policy(tmp_path, monkeypatch, mock_embeddings):
     policies = [policy(1), policy(2, "Prevent the failed replica from accepting writes.")]
     artifacts = policy_project(tmp_path, policies)
     requests = mock_embeddings(lambda text: [1, 0])
     retriever = FakeRetriever()
-    config = {"rag": {"enabled": True, "vector_store_id": "vs-test", "max_results": 3, "max_queries": 3}}
+    retriever.hits.insert(0, {**retriever.hits[0], "score": 0.6})
+    config = {"rag": {"enabled": True, "vector_store_id": "vs-test"}}
+    monkeypatch.setattr(
+        "kataliarc.toulmin.OpenAIVectorStoreRetriever", lambda *args: pytest.fail("Design must defer ADR retrieval"),
+    )
 
-    design = build_toulmin_input(artifacts, tmp_path, config, retriever=retriever)
+    design = build_toulmin_input(artifacts, tmp_path, config)
     write_managed_json(artifacts / "toulmin-input.json", design)
     assert requests == []
-    assert [(query["scenario_id"], query["tactic_id"]) for query in design["rag"]["queries"]] == [("QS-02", None)]
+    assert design["rag"]["status"] == "deferred to toulmin match"
+    assert design["rag"]["queries"] == []
+    assert "results" not in design["rag"]
     assert "tactic_catalog" not in design
 
     report = build_policy_matches(artifacts, config, retriever=retriever)
-    assert len(retriever.queries) == 3
-    assert "scenario" in retriever.queries[0][0].lower()
-    assert all("Architectural tactic mechanism" in query for query, _ in retriever.queries[1:])
-    assert all(limit == 3 for _, limit in retriever.queries)
+    assert retriever.queries == [(item["description"], 20) for item in policies]
     assert report["rag"]["status"] == "retrieved"
+    assert report["rag"]["max_queries"] == 48
     candidates = report["candidates_by_scenario"]["QS-02"]
     assert len(candidates) == 2
     assert all(len(candidate["policy_match_ids"]) == 2 for candidate in candidates)
-    assert [query["tactic_id"] for query in report["rag"]["queries"]] == [candidate["id"] for candidate in candidates]
-    assert [query["id"] for query in report["rag"]["queries"]] == ["RAG-Q002", "RAG-Q003"]
-    evidence = report["rag"]["results"][0]
-    assert evidence["evidence_id"] == design["rag"]["results"][0]["evidence_id"]
+    assert [(query["route"], query["policy_id"]) for query in report["rag"]["queries"]] == [
+        ("policy_to_adr", "POL-01"), ("policy_to_adr", "POL-02"),
+    ]
+    [evidence] = report["rag"]["results"]
+    assert len(report["adr_matches"]) == 2
+    assert {item["evidence_id"] for item in report["adr_matches"]} == {evidence["evidence_id"]}
+    assert all(item["score"] == 0.82 for item in report["adr_matches"])
+    assert evidence["attributes"] == {"source_type": "external_adr"}
     assert evidence["historical_claim_status"] == "documentada"
     assert evidence["transfer_to_current_repository_status"] == "inferencia/hipótesis"
     assert len(evidence["retrieved_via"]) == 2
@@ -400,7 +411,7 @@ def test_match_skips_without_a_key_or_when_rag_is_disabled(tmp_path, monkeypatch
     assert report["matches"] == report["cutoffs"] == report["redundancy_warnings"] == report["rag"]["queries"] == []
 
 
-def test_embedding_failure_preserves_scenario_adr_retrieval(tmp_path, monkeypatch):
+def test_embedding_failure_preserves_policy_adr_retrieval(tmp_path, monkeypatch):
     artifacts = policy_project(tmp_path)
 
     def open_request(request, *, timeout):
@@ -409,14 +420,14 @@ def test_embedding_failure_preserves_scenario_adr_retrieval(tmp_path, monkeypatc
     config = {"rag": {"enabled": True, "vector_store_id": "vs-test"}}
     monkeypatch.setenv("OPENAI_API_KEY", "test-embeddings-key")
     monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: OpenAIEmbedder(key, opener=open_request))
-    design = build_toulmin_input(artifacts, tmp_path, config, retriever=FakeRetriever())
     report = build_policy_matches(artifacts, config, retriever=FakeRetriever())
     assert report["candidates_by_scenario"] == {"QS-02": []}
     assert report["matches"] == report["cutoffs"] == []
     assert report["status"] == "error"
     assert report["warnings"] == ["OpenAI embeddings request failed (HTTP 429)."]
-    assert design["rag"]["status"] == "retrieved"
-    assert [(query["scenario_id"], query["tactic_id"]) for query in design["rag"]["queries"]] == [("QS-02", None)]
+    assert report["rag"]["status"] == "retrieved"
+    assert [query["policy_id"] for query in report["rag"]["queries"]] == ["POL-01"]
+    assert report["adr_matches"][0]["within_cutoff"]
 
 
 def test_tactics_schema_validates_origins_and_requires_coverage_for_new_alternatives():
@@ -467,18 +478,71 @@ def test_bass_catalog_covers_tactic_figures_and_resolves_attributes():
     }
 
 
-def test_match_uses_remaining_adr_query_budget_after_scenario_queries(tmp_path, mock_embeddings):
-    artifacts = policy_project(tmp_path)
-    requests = mock_embeddings(lambda text: [1, 0])
+def test_match_warns_and_skips_policies_after_adr_query_budget(tmp_path, mock_embeddings):
+    artifacts = policy_project(tmp_path, [policy(1), policy(2), policy(3)])
+    mock_embeddings(lambda text: [1, 0])
     config = {"rag": {"enabled": True, "vector_store_id": "vs-test", "max_queries": 1}}
     retriever = FakeRetriever()
-    design = build_toulmin_input(artifacts, tmp_path, config, retriever=retriever)
-    write_managed_json(artifacts / "toulmin-input.json", design)
     match = build_policy_matches(artifacts, config, retriever=retriever)
-    assert len(retriever.queries) == 1
-    assert requests and match["matches"]
-    assert match["rag"]["queries"] == []
-    assert "RAG query limit reached" in match["rag"]["warnings"][0]
+    assert retriever.queries == [(policy(1)["description"], 20)]
+    assert [query["policy_id"] for query in match["rag"]["queries"]] == ["POL-01"]
+    assert match["rag"]["warnings"] == ["RAG query limit reached. Skipped policies: POL-02, POL-03."]
+
+
+def test_match_skips_discarded_policies_and_policies_of_discarded_obstacles(tmp_path, mock_embeddings):
+    artifacts = policy_project(
+        tmp_path, [policy(1), policy(2), policy(3, obstacle_id="OBS-02")], [obstacle(1), obstacle(2)],
+    )
+    mock_embeddings(lambda text: [1, 0])
+    config = {"rag": {"enabled": True, "vector_store_id": "vs-test"}}
+    write_json(artifacts / "tactics.json", {
+        "discarded_policies": [{"policy_id": "POL-02", "justification": "Redundant policy."}],
+        "discarded_obstacles": [{"obstacle_id": "OBS-02", "justification": "Obstacle outside the agreed scope."}],
+    })
+    retriever = FakeRetriever()
+    report = build_policy_matches(artifacts, config, retriever=retriever)
+    assert retriever.queries == [(policy(1)["description"], 20)]
+    assert [match["policy_id"] for match in report["adr_matches"]] == ["POL-01"]
+
+
+@pytest.mark.parametrize(("minimum", "kept"), [(0.5, 3), (0.6, 2), (0.99, 0)])
+def test_adr_largest_gap_records_full_rank_and_applies_score_floor(tmp_path, mock_embeddings, minimum, kept):
+    artifacts = policy_project(tmp_path)
+    mock_embeddings(lambda text: [1, 0])
+    scores = [0.81, 0.78, 0.52, 0.49, 0.30]
+    hits = [
+        {"file_id": f"file-{rank}", "filename": f"ADR-{rank:03d}.md", "score": score, "text": f"Hypothetical decision {rank}"}
+        for rank, score in enumerate(scores, start=1)
+    ]
+    retriever = FakeRetriever(list(reversed(hits)))
+    report = build_policy_matches(artifacts, {
+        "rag": {"vector_store_id": "vs-test", "adr_candidates_per_query": 5, "adr_min_score": minimum},
+    }, retriever=retriever)
+
+    assert retriever.queries == [(policy(1)["description"], 5)]
+    [cutoff] = report["adr_cutoffs"]
+    assert (cutoff["cut_index"], cutoff["largest_gap"], cutoff["gap_selected"], cutoff["selected"]) == (2, 0.26, 3, kept)
+    assert [item["score"] for item in cutoff["scores"]] == scores
+    assert [item["id"] for item in report["adr_matches"]] == [f"AM-{rank:02d}" for rank in range(1, 6)]
+    assert [item["rank"] for item in report["adr_matches"]] == list(range(1, 6))
+    assert [item["within_cutoff"] for item in report["adr_matches"]] == [True] * kept + [False] * (5 - kept)
+    assert [item["text"] for item in report["rag"]["results"]] == [entry["text"] for entry in hits[:kept]]
+    assert report["rag"]["queries"][0]["status"] == ("ok" if kept else "no ADR above threshold")
+
+
+@pytest.mark.parametrize("options", [
+    {"adr_candidates_per_query": 51}, {"adr_candidates_per_query": False},
+    {"adr_k_min": 2, "adr_k_max": 1}, {"adr_buffer": -1},
+    {"adr_min_score": 1.1}, {"adr_min_score": "0.5"}, {"max_queries": True},
+])
+def test_invalid_policy_adr_settings_fail_before_search(tmp_path, monkeypatch, options):
+    artifacts = policy_project(tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "unused-test-key")
+    monkeypatch.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("Invalid settings skip embeddings"))
+    retriever = FakeRetriever()
+    with pytest.raises(ValueError, match="rag"):
+        build_policy_matches(artifacts, {"rag": {"vector_store_id": "vs-test", **options}}, retriever=retriever)
+    assert retriever.queries == []
 
 
 def test_utility_tree_references_context_scenarios_without_copying_them(tmp_path):
@@ -541,7 +605,7 @@ def test_vector_store_adapter_posts_to_search_endpoint_with_bounded_request():
     (
         "en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content",
         "After the cutoff, do not use scores to prefer one tactic over another.",
-        "Retrieval by several policies adds no support for a tactic.",
+        "A tactic gains no additional support from appearing for several policies.",
         "what must hold in the system",
         "scenario → obstacle → policy → match (score) → tactic and its mechanism",
     ),
@@ -572,13 +636,17 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
         "policy_max_per_obstacle", "policies.json", "OBS-NN", "POL-NN", policy_wording,
     ))
     assert all(fragment in match_step for fragment in ("kataliarc toulmin match", "--no-rag", "redundancy_resolutions"))
-    assert "policy-matches.json" in review_step
-    assert all(fragment in review_step for fragment in ("discarded_policies", "discarded_obstacles", no_boost))
-    assert all(fragment in adr_step for fragment in ("rag.results", "toulmin-input.json", "policy-matches.json"))
+    assert re.findall(r"(?<!–)\bQ[1-5](?= )", review_step) == ["Q1", "Q2", "Q3", "Q4", "Q5"]
+    assert all(fragment in review_step for fragment in ("tactics.md", no_boost))
+    assert all(fragment in adr_step for fragment in (
+        "rag.results", "policy-matches.json", "adr_matches", "Q2–Q4", "adr_assessments", "generalized_to",
+        "Generalize" if language == "en" else "Generaliza",
+    ))
     assert "candidate_tactics_by_scenario" not in prompt
     assert all(fragment in prompt for fragment in (
         "tactics.json", "alternatives.md", "EXP-NN", "HEU-NN", "source_refs", "candidate_origin", "derived",
-        "policy_match_ids", "satisfies_policy_ids", "covered_obstacle_ids", trace, score_rule,
+        "policy_match_ids", "satisfies_policy_ids", "covered_obstacle_ids", "discarded_policies", "discarded_obstacles",
+        trace, score_rule,
     ))
 
 
@@ -639,7 +707,8 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
 
     assert cli.run_stage("design", True, repository=repo, rag_enabled=False, ask_user=False) == 0
     package = calls[1][3]
-    assert package["rag"]["status"] == "disabled"
+    assert package["rag"]["status"] == "deferred to toulmin match"
+    assert "results" not in package["rag"]
     assert package["policy_selection"]["rag_enabled"] is False
     report = json.loads((artifacts / "policy-matches.json").read_text(encoding="utf-8"))
     assert report["status"] == "skipped"
@@ -938,6 +1007,68 @@ def test_two_alternatives_can_resolve_one_obstacle_with_different_policies(revie
     assert validate_policy_coverage(tactics, data, report) == []
 
 
+@pytest.fixture
+def reviewed_policy_adr(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    assessment = {
+        "policy_id": "POL-01", "evidence_id": "ADR-file-hypothetical-1", "decision": "Bound concurrent work.",
+        "conditions": ["Peak traffic"], "observed_outcome": "Request timeouts fell in a hypothetical load test.",
+        "status": "kept", "reason": "The decision fits the scenario and constraints.",
+        "generalized_to": "T-01", "relation": "supports",
+    }
+    report["adr_matches"] = [{
+        "id": "AM-01", "policy_id": assessment["policy_id"], "evidence_id": assessment["evidence_id"],
+        "score": 0.81, "rank": 1, "within_cutoff": True,
+    }]
+    tactics["adr_assessments"] = [assessment]
+    return tactics, data, report, assessment
+
+
+def test_adr_assessment_needs_a_current_fragment_for_the_policy_and_an_existing_tactic(reviewed_policy_adr):
+    tactics, data, report, assessment = reviewed_policy_adr
+    assert validate_policy_coverage(tactics, data, report) == []
+    assessment["policy_id"] = "POL-02"
+    assessment["generalized_to"] = "T-UNKNOWN"
+    errors = validate_policy_coverage(tactics, data, report)
+    assert any("unknown or excluded evidence_id" in error and "POL-02" in error for error in errors)
+    assert any("generalized_to references unknown tactic T-UNKNOWN" in error for error in errors)
+    assessment.update(policy_id="POL-01", evidence_id="ADR-unknown")
+    assert "unknown or excluded evidence_id ADR-unknown" in " ".join(validate_policy_coverage(tactics, data, report))
+
+
+def test_discarded_adr_assessment_requires_an_applicability_question_and_reason(reviewed_policy_adr):
+    tactics, data, report, assessment = reviewed_policy_adr
+    del assessment["generalized_to"], assessment["relation"]
+    assessment.update(status="discarded", reason="The historical method needs failover infrastructure absent here.")
+    assert "'failed_question' is a required property" in " ".join(validate_policy_coverage(tactics, data, report))
+    assessment["failed_question"] = "Q1"
+    assert validate_policy_coverage(tactics, data, report)
+    assessment["failed_question"] = "Q2"
+    assert validate_policy_coverage(tactics, data, report) == []
+    del assessment["reason"]
+    assert "'reason' is a required property" in " ".join(validate_policy_coverage(tactics, data, report))
+
+
+def test_generalized_adr_can_trace_a_catalog_tactic_without_a_policy_match(reviewed_policy_adr):
+    tactics, data, report, assessment = reviewed_policy_adr
+    report["matches"] = [match for match in report["matches"] if match["tactic_id"] != "T-01"]
+    tactics["tactics"][0]["candidate_origin"] = {"match_type": "policy", "adr_evidence_ids": [assessment["evidence_id"]]}
+    assert validate_policy_coverage(tactics, data, report) == []
+    report["adr_matches"][0]["within_cutoff"] = False
+    assert "no kept ADR assessment" in " ".join(validate_policy_coverage(tactics, data, report))
+
+
+def test_generalized_tactic_can_be_recorded_without_choosing_it_for_a_policy(reviewed_policy_adr):
+    tactics, data, report, assessment = reviewed_policy_adr
+    tactics["tactics"].append({"id": "T-04", "mechanism": "Defer work when an operating limit is reached."})
+    assessment.update(generalized_to="T-04", relation="derives")
+    assert validate_policy_coverage(tactics, data, report) == []
+    tactics["alternatives"][0]["tactic_ids"].append("T-04")
+    assert "ALT-01 uses T-04 without a chosen policy assignment" in " ".join(
+        validate_policy_coverage(tactics, data, report)
+    )
+
+
 def test_one_catalog_tactic_can_satisfy_two_policies_with_both_matches(reviewed_obstacle_design):
     tactics, data, report = reviewed_obstacle_design
     tactic = tactics["tactics"][0]
@@ -1006,7 +1137,11 @@ def test_obstacle_metamodel_and_skill_mirrors():
         template = (package / f"templates/skills/{role}/SKILL.md").read_bytes()
         assert template == (root / f".agents/skills/kataliarc-{role}/SKILL.md").read_bytes()
         assert b"policies.json" in template
-    assert b"architectural policies" in (package / "templates/skills/toulmin/SKILL.md").read_bytes()
+    skill = (package / "templates/skills/toulmin/SKILL.md").read_text(encoding="utf-8")
+    assert all(f"**Q{number}.**" in skill for number in range(1, 6))
+    assert all(fragment in skill for fragment in (
+        "architectural policies", "Q2–Q4", "Generalize each kept decision", "adr_assessments",
+    ))
     domain = json.loads((package / "resources/metamodel/domain.json").read_text(encoding="utf-8"))
     assert set(domain["entities"]["Obstacle"]["attributes"]) == {
         "id", "scenario_id", "description", "evidence_status", "provenance",
@@ -1016,6 +1151,9 @@ def test_obstacle_metamodel_and_skill_mirrors():
     }
     assert set(domain["entities"]["PolicyMatch"]["attributes"]) == {
         "id", "policy_id", "obstacle_id", "tactic_id", "score", "rank", "within_cutoff", "embedding_model",
+    }
+    assert set(domain["entities"]["ADRMatch"]["attributes"]) == {
+        "id", "policy_id", "evidence_id", "score", "rank", "within_cutoff",
     }
     assert "Mechanism" not in domain["entities"]
     assert domain["entities"]["ArchitecturalTactic"]["attributes"]["mechanism"] == "string"
@@ -1033,6 +1171,12 @@ def test_obstacle_metamodel_and_skill_mirrors():
     } <= relationships.keys()
     assert relationships["ArchitecturalPolicy", "ArchitecturalTactic", "satisfied_by"]["cardinality"] == {
         "architectural_policy": "0..*", "architectural_tactic": "0..1",
+    }
+    assert relationships["ArchitecturalPolicy", "ADRMatch", "has_adr_match"]["cardinality"] == {
+        "architectural_policy": "1", "adr_match": "0..*",
+    }
+    assert relationships["ADRMatch", "ExplicitArchitecturalKnowledge", "points_to"]["cardinality"] == {
+        "adr_match": "0..*", "explicit_architectural_knowledge": "1",
     }
 
 

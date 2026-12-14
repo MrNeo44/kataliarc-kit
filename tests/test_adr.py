@@ -13,7 +13,7 @@ from kataliarc.adr import (
     validate_record,
 )
 from kataliarc.rag import RAGError
-from kataliarc.toulmin import _accepted_adr_hits, build_toulmin_input
+from kataliarc.toulmin import _accepted_adr_hits, build_policy_matches
 from kataliarc.evaluation import CRITERIA, RUBRIC_VERSION, finalize_evaluation
 
 
@@ -97,6 +97,34 @@ def test_walton_review_persists_structured_proposed_adr(tmp_path, monkeypatch):
     sections = adr["current_version"]["sections"]
     assert {row["action"] for row in sections["alternative_results"]} == {"MANTENER"}
     assert sections["alternatives_considered"]["discarded"] == []
+
+
+def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
+    root = initialize(tmp_path, monkeypatch)
+    prepare_analysis(root)
+    tactics_path = root / "tactics.json"
+    tactics = json.loads(tactics_path.read_text(encoding="utf-8"))
+    tactics["tactics"][0]["satisfies_policy_ids"] = ["POL-01"]
+    tactics["tactics"].append({"id": "T-02", "name": "A hypothetical unchosen tactic"})
+    tactics["adr_assessments"] = [
+        {"policy_id": "POL-01", "evidence_id": "ADR-kept", "status": "kept"},
+        {"policy_id": "POL-01", "evidence_id": "ADR-discarded", "status": "discarded"},
+        {"policy_id": "POL-02", "evidence_id": "ADR-discarded", "status": "kept"},
+    ]
+    tactics_path.write_text(json.dumps(tactics), encoding="utf-8")
+    evidence_ids = ["ADR-kept", "ADR-discarded", "ADR-unreviewed"]
+    report = {
+        "adr_matches": [{"policy_id": "POL-01", "evidence_id": eid, "within_cutoff": True} for eid in evidence_ids],
+        "rag": {"results": [{"evidence_id": eid, "filename": f"{eid}.md", "attributes": {}} for eid in evidence_ids]},
+    }
+    (root / "policy-matches.json").write_text(json.dumps(report), encoding="utf-8")
+
+    version = create_proposals(root)[0]["current_version"]
+    assert "policy-matches.json" in version["source_artifacts"]
+    sections = version["sections"]
+    assert [item["id"] for item in sections["selected_tactics"]] == ["T-01"]
+    refs = sections["evidence_and_references"]["historical_adr_refs"]
+    assert [item["evidence_id"] for item in refs] == ["ADR-kept"]
 
 
 def test_proposed_and_rejected_adrs_are_never_indexed(tmp_path, monkeypatch):
@@ -253,6 +281,7 @@ def test_superseded_accepted_adr_is_not_retrieved_as_current(tmp_path, monkeypat
     for record in records:
         attrs = metadata_for(record, json.loads((root / "config.json").read_text())["project_id"])
         hits.append({"attributes": attrs, "text": record["adr_id"]})
+    hits[0]["attributes"]["decision_status"] = "ACCEPTED"  # The remote index may still hold the old status.
     accepted = _accepted_adr_hits(hits, root)
     assert [hit["text"] for hit in accepted] == ["ADR-002"]
     assert records[0]["status"] == "SUPERSEDED"
@@ -261,10 +290,15 @@ def test_superseded_accepted_adr_is_not_retrieved_as_current(tmp_path, monkeypat
 def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     root = initialize(tmp_path, monkeypatch)
-    proposed = create_one(root)
+    create_one(root)
     context = json.loads((root / "context.json").read_text())
     context["quality_scenarios"] = [{"id": "QA-01", "quality_attribute": "availability", "description": "Recover"}]
     (root / "context.json").write_text(json.dumps(context), encoding="utf-8")
+    evidence = {"evidence_status": "inferencia/hipótesis", "provenance": "agent"}
+    (root / "policies.json").write_text(json.dumps({
+        "obstacles": [{"id": "OBS-01", "scenario_id": "QA-01", "description": "A replica fails.", **evidence}],
+        "policies": [{"id": "POL-01", "obstacle_id": "OBS-01", "description": "A healthy replica takes over.", **evidence}],
+    }), encoding="utf-8")
     # Create a second valid proposal with a remote-like accepted state without making an API request.
     (root / "review.json").write_text(json.dumps({"critical_questions": ["Is recovery tested?"], "recommended_decision": "Adopt ALT-01"}), encoding="utf-8")
     second = create_proposals(root)[0]
@@ -278,7 +312,7 @@ def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(
         def search(self, query, *, max_results=10):
             return [hit_proposed, hit_accepted, hit_external]
 
-    result = build_toulmin_input(root, tmp_path, {"rag": {"enabled": True, "vector_store_id": "vs"}}, retriever=FakeSearch())
+    result = build_policy_matches(root, {"rag": {"enabled": True, "vector_store_id": "vs"}}, retriever=FakeSearch())
     texts = [item["text"] for item in result["rag"]["results"]]
     assert "proposal must be excluded" not in texts
     assert "accepted historical claim" in texts
@@ -289,6 +323,7 @@ def test_walton_instructions_include_accepted_adr_critical_review():
     skill = Path(__file__).parents[1] / "src/kataliarc/templates/skills/walton/SKILL.md"
     text = skill.read_text(encoding="utf-8")
     assert "toulmin-input.json" in text
+    assert "policy-matches.json" in text
     assert "Historical ADRs are contextual evidence" in text
     assert "transfer to the current design remains a hypothesis" in text
 
