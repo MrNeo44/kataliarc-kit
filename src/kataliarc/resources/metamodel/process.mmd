@@ -24,9 +24,9 @@ flowchart TB
   end
 
   subgraph Toulmin[Toulmin — design and argue]
-    T1["Elicit experience and heuristics, identify obstacles, write policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4)"]
+    T1["Elicit experience and heuristics, identify obstacles and policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4), keep all applicable tactics per policy"]
     T1 --> T2["Propose tactics (catalog or derived); explain mechanisms and interactions"]
-    T2 --> T3[Assemble coherent architectural alternatives]
+    T2 --> T3[Assemble alternatives with one tactic per policy used]
     T3 --> T4[Argue claims with grounds, warrant, backing, qualifier, and rebuttal]
     T4 --> K1
   end

@@ -153,10 +153,10 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
     recommendation = proposal.get("recommended_decision") or decision.get("rationale") or decision.get("selected_alternative_id") or (evaluation.get("comparison", {}) or {}).get("recommendation")
     alternatives = tactics.get("alternatives", []) if isinstance(tactics, dict) else []
     alternative_results = evaluation.get("alternative_results", [])
+    selected_id = proposal.get("selected_alternative_id") or decision.get("selected_alternative_id")
     indeterminate = False
     if blocked:
         blocked_tactics = blocked_tactic_ids(tactics, blocked)
-        selected_id = proposal.get("selected_alternative_id") or decision.get("selected_alternative_id")
         eligible = {
             item["alternative_id"] for item in alternative_results
             if item["action"] == "MANTENER" and not blocked_tactics.intersection(item.get("tactic_ids", []))
@@ -176,8 +176,16 @@ def compose_sections(root: Path, proposal: dict | None = None) -> dict:
     ]
     historical_refs = proposal.get("historical_adr_refs") or _historical_adr_refs(root, tactics)
     selected_tactics = tactics.get("tactics", [])
-    if tactics.get("adr_assessments"):
-        selected_tactics = [item for item in selected_tactics if isinstance(item, dict) and item.get("satisfies_policy_ids")]
+    policy_tactics = [item for item in selected_tactics if isinstance(item, dict) and item.get("satisfies_policy_ids")]
+    alternative_members = {
+        item["id"]: item["tactic_ids"] for item in alternatives
+        if isinstance(item, dict) and isinstance(item.get("id"), str) and isinstance(item.get("tactic_ids"), list)
+    }
+    if policy_tactics and alternative_members:
+        members = alternative_members.get(selected_id, []) if isinstance(selected_id, str) else []
+        selected_tactics = [item for item in policy_tactics if item.get("id") in members]
+    elif tactics.get("adr_assessments"):
+        selected_tactics = policy_tactics
     return {
         "architectural_problem": proposal.get("architectural_problem") or context.get("architectural_problem") or "Not explicitly recorded; clarify with stakeholders.",
         "business_context_and_objectives": {

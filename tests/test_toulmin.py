@@ -514,12 +514,16 @@ def test_adr_largest_gap_records_full_rank_and_applies_score_floor(tmp_path, moc
         {"file_id": f"file-{rank}", "filename": f"ADR-{rank:03d}.md", "score": score, "text": f"Hypothetical decision {rank}"}
         for rank, score in enumerate(scores, start=1)
     ]
-    retriever = FakeRetriever(list(reversed(hits)))
-    report = build_policy_matches(artifacts, {
+    retriever = FakeRetriever([hits[index] for index in (2, 0, 4, 1, 3)])
+    config = {
         "rag": {"vector_store_id": "vs-test", "adr_candidates_per_query": 5, "adr_min_score": minimum},
-    }, retriever=retriever)
+    }
+    report = build_policy_matches(artifacts, config, retriever=retriever)
+    sorted_report = build_policy_matches(artifacts, config, retriever=FakeRetriever(hits))
 
     assert retriever.queries == [(policy(1)["description"], 5)]
+    assert report["adr_matches"] == sorted_report["adr_matches"]
+    assert report["adr_cutoffs"] == sorted_report["adr_cutoffs"]
     [cutoff] = report["adr_cutoffs"]
     assert (cutoff["cut_index"], cutoff["largest_gap"], cutoff["gap_selected"], cutoff["selected"]) == (2, 0.26, 3, kept)
     assert [item["score"] for item in cutoff["scores"]] == scores
@@ -528,6 +532,28 @@ def test_adr_largest_gap_records_full_rank_and_applies_score_floor(tmp_path, moc
     assert [item["within_cutoff"] for item in report["adr_matches"]] == [True] * kept + [False] * (5 - kept)
     assert [item["text"] for item in report["rag"]["results"]] == [entry["text"] for entry in hits[:kept]]
     assert report["rag"]["queries"][0]["status"] == ("ok" if kept else "no ADR above threshold")
+
+
+@pytest.mark.parametrize("score_field", [{}, {"score": "0.99"}, {"score": float("nan")}, {"score": True}])
+def test_missing_or_invalid_adr_score_ranks_at_zero_and_warns(tmp_path, mock_embeddings, score_field):
+    artifacts = policy_project(tmp_path)
+    mock_embeddings(lambda text: [1, 0])
+    hits = [
+        {"file_id": "unscored", "filename": "unscored.md", "text": "Hypothetical unscored fragment", **score_field},
+        {"file_id": "z", "filename": "first.md", "text": "Hypothetical first scored fragment", "score": 0.81},
+        {"file_id": "a", "filename": "second.md", "text": "Hypothetical second scored fragment", "score": 0.81},
+    ]
+    report = build_policy_matches(artifacts, {"rag": {"vector_store_id": "vs-test"}}, retriever=FakeRetriever(hits))
+
+    first, second, unscored = report["adr_matches"]
+    assert (first["filename"], second["filename"]) == ("first.md", "second.md")
+    assert (unscored["filename"], unscored["score"], unscored["rank"], unscored["within_cutoff"]) == (
+        "unscored.md", 0.0, 3, False,
+    )
+    assert [entry["score"] for entry in report["adr_cutoffs"][0]["scores"]] == [0.81, 0.81, 0.0]
+    assert report["rag"]["warnings"] == [
+        f"POL-01: missing or invalid store score for {unscored['evidence_id']}. Using 0.0."
+    ]
 
 
 @pytest.mark.parametrize("options", [
@@ -648,6 +674,25 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
         "policy_match_ids", "satisfies_policy_ids", "covered_obstacle_ids", "discarded_policies", "discarded_obstacles",
         trace, score_rule,
     ))
+
+
+@pytest.mark.parametrize(("language", "keep", "assemble", "old_rule"), [
+    (
+        "en", "keep every tactic that passes Q1–Q5 for a policy",
+        "Each alternative uses one tactic per policy it relies on.",
+        "choose one tactic whose mechanism satisfies each retained policy",
+    ),
+    (
+        "es", "conserva todas las tácticas que pasen Q1–Q5 para una política",
+        "Cada alternativa usa una táctica por cada política en la que se apoya.",
+        "elige una táctica cuyo mecanismo satisfaga cada política retenida",
+    ),
+])
+def test_design_prompt_keeps_tactics_before_choosing_them_in_alternatives(language, keep, assemble, old_rule):
+    prompt = build_design_prompt(Path(".kataliarc/toulmin-input.json"), language)
+    assert keep in prompt and assemble in prompt
+    assert prompt.index(keep) < prompt.index(assemble)
+    assert old_rule not in prompt
 
 
 def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_path, monkeypatch, mock_embeddings):
@@ -1085,15 +1130,49 @@ def test_one_catalog_tactic_can_satisfy_two_policies_with_both_matches(reviewed_
     assert validate_policy_coverage(tactics, data, report) == []
 
 
-def test_two_tactics_cannot_claim_the_same_policy(reviewed_obstacle_design):
+@pytest.fixture
+def tactics_sharing_policy(reviewed_obstacle_design):
     tactics, data, report = reviewed_obstacle_design
     tactics["tactics"].append({
         "id": "T-DERIVED-01", "satisfies_policy_ids": ["POL-01"],
-        "candidate_origin": {"match_type": "derived", "justification": "A hypothetical admission rule."},
+        "candidate_origin": {"match_type": "derived", "policy_id": "POL-01", "justification": "A hypothetical admission rule."},
     })
-    assert "POL-01 is claimed by both T-01 and T-DERIVED-01" in " ".join(
-        validate_policy_coverage(tactics, data, report)
-    )
+    return tactics, data, report
+
+
+def test_two_supported_tactics_can_satisfy_one_policy(tactics_sharing_policy):
+    tactics, data, report = tactics_sharing_policy
+    assert validate_policy_coverage(tactics, data, report) == []
+
+
+def test_two_alternatives_may_use_different_tactics_for_the_same_policy(tactics_sharing_policy):
+    tactics, data, report = tactics_sharing_policy
+    tactics["alternatives"][1]["tactic_ids"] = ["T-DERIVED-01", "T-02"]
+    assert validate_policy_coverage(tactics, data, report) == []
+
+
+def test_alternative_rejects_two_members_satisfying_the_same_policy(tactics_sharing_policy):
+    tactics, data, report = tactics_sharing_policy
+    tactics["alternatives"][0]["tactic_ids"].append("T-DERIVED-01")
+    assert validate_policy_coverage(tactics, data, report) == [
+        "tactics.json: ALT-01 uses both T-01 and T-DERIVED-01 for POL-01"
+    ]
+
+
+@pytest.mark.parametrize(("origin", "message"), [
+    (None, "'candidate_origin' is a dependency of 'satisfies_policy_ids'"),
+    ({"match_type": "policy", "policy_match_ids": ["PM-99"]}, "has no current match PM-99"),
+    ({"match_type": "policy", "adr_evidence_ids": ["ADR-missing"]}, "has no kept ADR assessment for ADR-missing"),
+    ({"match_type": "derived"}, "'justification' is a required property"),
+])
+def test_every_tactic_satisfying_a_policy_needs_its_own_support(tactics_sharing_policy, origin, message):
+    tactics, data, report = tactics_sharing_policy
+    unsupported = tactics["tactics"][-1]
+    if origin is None:
+        del unsupported["candidate_origin"]
+    else:
+        unsupported["candidate_origin"] = origin
+    assert any(message in error for error in validate_policy_coverage(tactics, data, report))
 
 
 def test_retained_policies_need_a_tactic_and_retained_obstacles_need_a_policy(reviewed_obstacle_design):
@@ -1141,7 +1220,11 @@ def test_obstacle_metamodel_and_skill_mirrors():
     assert all(f"**Q{number}.**" in skill for number in range(1, 6))
     assert all(fragment in skill for fragment in (
         "architectural policies", "Q2–Q4", "Generalize each kept decision", "adr_assessments",
+        "keep every tactic that passes Q1–Q5 for a policy", "Each alternative uses one tactic per policy it relies on.",
     ))
+    assert "choose one tactic whose mechanism satisfies each retained policy" not in skill
+    walton = (package / "templates/skills/walton/SKILL.md").read_text(encoding="utf-8")
+    assert "compare those tactics' mechanisms and evidence for that policy" in walton
     domain = json.loads((package / "resources/metamodel/domain.json").read_text(encoding="utf-8"))
     assert set(domain["entities"]["Obstacle"]["attributes"]) == {
         "id", "scenario_id", "description", "evidence_status", "provenance",
@@ -1162,6 +1245,7 @@ def test_obstacle_metamodel_and_skill_mirrors():
     alternative_class = re.search(r"(?ms)^  class ArchitecturalAlternative \{\n(.*?)^  }", diagram)
     assert alternative_class and "+string[] covered_obstacle_ids" in alternative_class[1]
     assert diagram.count("covered_obstacle_ids") == 1
+    assert 'ArchitecturalPolicy "0..*" --> "0..*" ArchitecturalTactic : satisfied_by' in diagram
     relationships = {(item["from"], item["to"], item["name"]): item for item in domain["relationships"]}
     assert {
         ("QualityScenario", "Obstacle", "threatened_by"),
@@ -1170,7 +1254,7 @@ def test_obstacle_metamodel_and_skill_mirrors():
         ("PolicyMatch", "ArchitecturalTactic", "points_to"),
     } <= relationships.keys()
     assert relationships["ArchitecturalPolicy", "ArchitecturalTactic", "satisfied_by"]["cardinality"] == {
-        "architectural_policy": "0..*", "architectural_tactic": "0..1",
+        "architectural_policy": "0..*", "architectural_tactic": "0..*",
     }
     assert relationships["ArchitecturalPolicy", "ADRMatch", "has_adr_match"]["cardinality"] == {
         "architectural_policy": "1", "adr_match": "0..*",
@@ -1184,7 +1268,7 @@ def test_domain_diagram_shows_catalog_mechanism_as_conceptual():
     diagram = (Path(cli.__file__).parent / "resources/metamodel/domain.mmd").read_text(encoding="utf-8")
     assert "  class Mechanism {\n    <<conceptual>>\n    +string description\n  }" in diagram
     assert 'ArchitecturalTactic "1" --> "1" Mechanism : implements' in diagram
-    assert 'ArchitecturalPolicy "0..*" ..> "0..1" Mechanism : satisfied by' in diagram
+    assert 'ArchitecturalPolicy "0..*" ..> "0..*" Mechanism : satisfied by' in diagram
     assert (
         'note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). '
         "Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; "
