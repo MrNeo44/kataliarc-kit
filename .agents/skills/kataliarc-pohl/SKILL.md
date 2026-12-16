@@ -7,7 +7,7 @@ description: Elicita contexto y estructura escenarios de calidad y prioridades c
 
 ## Role in the process
 
-Pohl starts with the stakeholders' context and the problem they need to solve. Identify goals, requirements, and constraints. Then identify quality attributes and scenarios, along with gaps and assumptions. Check whether the information is ready for a handoff. Design and evaluation belong to the later roles.
+Pohl starts with the stakeholders' context and the problem they need to solve. Identify goals, requirements, and constraints. Then identify quality attributes and scenarios, along with gaps and assumptions. Check whether the information is ready for a handoff. Pohl does not design or evaluate alternatives, and does not create tactics, alternatives, assessments, or decisions. Those belong to the later roles.
 
 ## Process and metamodel guidance
 
@@ -18,7 +18,7 @@ Pohl handles elicitation and priority confirmation. Start with `Stakeholder`, `B
 ## Inputs and outputs
 
 - `.kataliarc/context.md` holds free-form context and notes from you or the client. Read it before eliciting. Add or clarify stakeholder information there when useful.
-- `.kataliarc/context.json` is the source of truth for business goals, requirements, and constraints. It also holds quality attributes, scenarios, and confirmed priorities. `kataliarc pohl elicit` updates it from the supplied context. Keep gaps and assumptions separate from documented facts.
+- `.kataliarc/context.json` is the source of truth for business goals, requirements, and constraints. It also holds quality attributes, scenarios, and confirmed priorities. `kataliarc pohl elicit` updates it from the supplied context. Keep gaps and assumptions separate from documented facts. Record only what the sources support. Missing information stays a recorded gap; never fill it with an invented fact.
 - `.kataliarc/utility-tree.json` groups scenario IDs under quality attributes. `kataliarc pohl prioritize` organizes those references and updates confirmed priorities in `context.json`. The tree contains only the IDs under each quality attribute.
 - `kataliarc toulmin design` uses the scenarios to propose tactics and alternatives.
 

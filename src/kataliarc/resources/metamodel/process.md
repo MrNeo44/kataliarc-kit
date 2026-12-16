@@ -54,6 +54,8 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
 8. Group scenario IDs by quality attribute in the utility tree. Keep the canonical definitions and priorities only in `context.json`.
 9. Send Toulmin the problem, context, and constraints. Include the confirmed scenarios and those marked as pending. Toulmin proposes the tactics and alternatives.
 
+Pohl does not propose tactics or alternatives.
+
 ## Toulmin design sequence
 
 1. Consult relevant architectural knowledge (T1). Before showing a proposal for a non-blocked scenario, ask the user about prior experience, their solution, and the outcome they saw. In a terminal, `kataliarc toulmin design` asks all three questions before launching the agent unless `--no-ask` is set. It saves the outcome under `tacit_elicitation` in `.kataliarc/toulmin-input.json`.

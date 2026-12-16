@@ -13,7 +13,7 @@ Toulmin starts from the confirmed problem and quality scenarios. It proposes tac
 
 The stage and handoff are in `.kataliarc/metamodel/process.md` and `.kataliarc/metamodel/process.mmd`. Use the model in `.kataliarc/metamodel/domain.json`. Its relationships are in `.kataliarc/metamodel/domain.mmd`.
 
-Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Use `ArchitecturalPattern` to organize the tactics. Explain `PatternTacticInteraction` and `TacticInteraction`. Assemble the `ArchitecturalAlternative` and record the `ArchitecturalArgument`. Bring material gaps back to Pohl and flag any changes to scenario definitions or client-confirmed priorities.
+Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Use `ArchitecturalPattern` to organize the tactics. Explain `PatternTacticInteraction` and `TacticInteraction`. Assemble the `ArchitecturalAlternative` and record the `ArchitecturalArgument`. Toulmin does not change scenario definitions or client-confirmed priorities. Bring material gaps back to Pohl instead.
 
 - An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` describes how it works in the scenario under the stated conditions. The same tactic can work through different mechanisms. An exclusive reservation, for instance, could use row locking or a conditional update within a transaction. Express every design decision Toulmin proposes as a tactic. A choice that leaves the quality-attribute response unchanged belongs in a tactic's mechanism, a constraint, or contextual evidence.
 - An `ArchitecturalPattern` is a reusable high-level structure of components and connectors that bundles tactics. An alternative may use zero or more patterns. Justify design choices through the tactics.
@@ -34,7 +34,7 @@ Tacit architectural knowledge is experience and expertise that have yet to be pu
 
 Under each scenario in `.kataliarc/tactics.md`, give every `ProjectExperience` (EXP-NN) and `ExpertHeuristic` (HEU-NN) a stable ID. Cite the ID in the argument's `source_refs`. When the record supports the claim, cite it in `backing` as well.
 
-1. Use the answers under `tacit_elicitation` if that key is present in `.kataliarc/toulmin-input.json`. Ask the user directly only in an interactive session without that key. For each such scenario, ask the engineer or architect whether they have seen a similar case, how they solved it, and what outcome they observed. Ask before sharing an agent proposal.
+1. Use the answers under `tacit_elicitation` if that key is present in `.kataliarc/toulmin-input.json`. Do not ask those questions again. Ask the user directly only in an interactive session without that key. For each such scenario, ask the engineer or architect whether they have seen a similar case, how they solved it, and what outcome they observed. Ask before sharing an agent proposal.
 2. If the package marks an entry `not_elicited`, record that tacit knowledge was not elicited. Include the reason from the package.
 3. A complete account becomes a `ProjectExperience`. Use these fields for the account.
 
