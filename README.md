@@ -10,7 +10,7 @@
 
 A cross-platform CLI for architects and engineers making software architecture decisions. The same method works with Codex, Claude Code, Gemini CLI, and GitHub Copilot.
 
-## Key features
+## What it does
 
 The kit records stakeholder context and confirmed priorities and groups quality scenarios in a utility tree. Toulmin's arguments document proposed tactics and alternatives for comparison with Walton's critical questions about evidence, risks, and trade-offs. Versioned architecture decision records (ADRs) track the decision through review and explicit approval.
 
