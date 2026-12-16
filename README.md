@@ -210,7 +210,7 @@ The Toulmin `design` action prepares repository evidence. Before proposing a des
 | Role | Process responsibility | Main metamodel concepts | Handoff |
 | --- | --- | --- | --- |
 | Pohl | Elicits stakeholder context, the business problem, goals, and requirements. Identifies constraints, drivers, and quality scenarios. Brings gaps to light and gets priorities confirmed. | `Stakeholder`, `BusinessProblem`, `BusinessGoal`<br>`BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`<br>`ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives scenarios and constraints with their sources. Priorities stay in `context.json`. |
-| Toulmin | Uses documented sources and elicited knowledge to justify tactics, interactions, and assembled alternatives. | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`<br>`ArchitecturalPolicy`, `PolicyMatch`, `ArchitecturalTactic`<br>`ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives. |
+| Toulmin | Uses documented sources and elicited knowledge to justify tactics, interactions, and assembled alternatives. | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`<br>`ArchitecturalPolicy`, `PolicyMatch`, `ArchitecturalTactic`<br>`ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives. |
 | Walton | Answers the critical questions the kit selects for each applicable argument. | `ScenarioAssessment`, `ArgumentAssessment`<br>`ArgumentationScheme`, `CriticalQuestionAnswer` | The kit writes the R1–R4 outcomes, comparison, and proposed ADR for the decision maker. |
 
 Each skill explains its scope, inputs, outputs, and handoff. Skills read the shared process and use only the concepts they need.
@@ -225,7 +225,7 @@ Each skill explains its scope, inputs, outputs, and handoff. Skills read the sha
 
 Schemas validate the artifact structure. The kit uses qualitative evaluation. Formal ATAM and automated compliance inference are outside its scope.
 
-An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` explains how it works. Toulmin expresses every proposed design decision as a tactic. An `ArchitecturalPattern` bundles tactics into a reusable structure of components and connectors. An `ArchitecturalAlternative` uses one or more tactics and may assemble zero or more patterns. Alternatives can share a pattern and use different mechanisms for the same tactic. An `ArchitecturalDecision` records the selection or disposition of an alternative.
+An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` explains how it works. Toulmin expresses every proposed design decision as a tactic. An `ArchitecturalAlternative` combines one or more tactics, with one tactic for each policy it uses. An `ArchitecturalDecision` records the selection or disposition of an alternative.
 
 ### Walton critical-question evaluation
 

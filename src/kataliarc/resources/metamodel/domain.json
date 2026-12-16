@@ -237,7 +237,7 @@
       }
     },
     "ExplicitArchitecturalKnowledge": {
-      "description": "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects.",
+      "description": "Recorded knowledge such as styles, tactics, reference architectures, or accepted ADRs from prior projects.",
       "attributes": {
         "kind": "string"
       }
@@ -277,17 +277,6 @@
         "source_refs": "string[]"
       }
     },
-    "ArchitecturalPattern": {
-      "description": "A reusable high-level structure with components and connectors that bundles tactics.",
-      "attributes": {
-        "id": "string",
-        "name": "string",
-        "structure": "string",
-        "components": "string[]",
-        "connectors": "string[]",
-        "source_refs": "string[]"
-      }
-    },
     "ExpertHeuristic": {
       "description": "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself.",
       "attributes": {
@@ -310,17 +299,6 @@
         "evidence_status": "evidence_status"
       }
     },
-    "PatternTacticInteraction": {
-      "description": "How a tactic fits, changes, or is constrained by a pattern.",
-      "attributes": {
-        "fit_label": "string",
-        "change_type": "string",
-        "required_changes": "string[]",
-        "preconditions": "string[]",
-        "source_refs": "string[]",
-        "hypotheses": "string[]"
-      }
-    },
     "TacticInteraction": {
       "description": "A positive, negative, or conditional interaction among tactics and affected scenarios.",
       "attributes": {
@@ -337,7 +315,7 @@
       }
     },
     "ArchitecturalAlternative": {
-      "description": "A coherent candidate architecture assembled from patterns and tactics.",
+      "description": "A candidate architecture assembled from tactics, one tactic for each policy it uses.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -688,42 +666,6 @@
       "meaning": "Explicit knowledge may include architectural tactics."
     },
     {
-      "from": "ExplicitArchitecturalKnowledge",
-      "to": "ArchitecturalPattern",
-      "name": "includes",
-      "meaning": "Explicit knowledge may include architectural patterns."
-    },
-    {
-      "from": "ArchitecturalStyle",
-      "to": "ArchitecturalPattern",
-      "name": "may_be_realized_by",
-      "meaning": "A style may be represented or combined through patterns."
-    },
-    {
-      "from": "ReferenceArchitecture",
-      "to": "ArchitecturalPattern",
-      "name": "may_contain_or_inspire",
-      "meaning": "A reference architecture may contain or inspire patterns."
-    },
-    {
-      "from": "ArchitecturalPattern",
-      "to": "PatternTacticInteraction",
-      "name": "participates_in",
-      "meaning": "Pattern and tactic fit or change is recorded by PatternTacticInteraction."
-    },
-    {
-      "from": "ArchitecturalTactic",
-      "to": "PatternTacticInteraction",
-      "name": "participates_in",
-      "meaning": "Pattern and tactic fit or change is recorded by PatternTacticInteraction."
-    },
-    {
-      "from": "PatternTacticInteraction",
-      "to": "TacticInteraction",
-      "name": "contributes_to",
-      "meaning": "Pattern/tactic implications can inform the overall interaction analysis."
-    },
-    {
       "from": "ArchitecturalTactic",
       "to": "QualityScenario",
       "name": "targets_or_affects",
@@ -740,12 +682,6 @@
       "to": "QualityScenario",
       "name": "affects",
       "meaning": "Interactions record affected scenarios and consequences."
-    },
-    {
-      "from": "ArchitecturalAlternative",
-      "to": "ArchitecturalPattern",
-      "name": "assembles",
-      "meaning": "An alternative assembles zero or more patterns."
     },
     {
       "from": "ArchitecturalAlternative",

@@ -163,14 +163,6 @@ classDiagram
     <<conceptual>>
     +string description
   }
-  class ArchitecturalPattern {
-    +string id
-    +string name
-    +string structure
-    +string[] components
-    +string[] connectors
-    +string[] source_refs
-  }
   class ExpertHeuristic {
     +string id
     +string condition
@@ -186,14 +178,6 @@ classDiagram
     +string provenance
     +string source_ref
     +evidence_status evidence_status
-  }
-  class PatternTacticInteraction {
-    +string fit_label
-    +string change_type
-    +string[] required_changes
-    +string[] preconditions
-    +string[] source_refs
-    +string[] hypotheses
   }
   class TacticInteraction {
     +string id
@@ -373,18 +357,11 @@ classDiagram
   ExplicitArchitecturalKnowledge --> ArchitecturalStyle : includes
   ExplicitArchitecturalKnowledge --> ReferenceArchitecture : includes
   ExplicitArchitecturalKnowledge --> ArchitecturalTactic : includes
-  ExplicitArchitecturalKnowledge --> ArchitecturalPattern : includes
   TacitArchitecturalKnowledge <|-- ExpertHeuristic
   TacitArchitecturalKnowledge <|-- ProjectExperience
-  ArchitecturalStyle --> ArchitecturalPattern : may be realized by
-  ReferenceArchitecture --> ArchitecturalPattern : may contain or inspire
-  ArchitecturalPattern --> PatternTacticInteraction : participates in
-  ArchitecturalTactic --> PatternTacticInteraction : participates in
-  PatternTacticInteraction --> TacticInteraction : contributes to
   ArchitecturalTactic --> TacticInteraction : interacts with
   TacticInteraction --> QualityScenario : affects
   ArchitecturalTactic --> QualityScenario : targets or affects
-  ArchitecturalAlternative --> ArchitecturalPattern : assembles
   ArchitecturalAlternative --> ArchitecturalTactic : uses
   ArchitecturalAlternative --> ScenarioAssessment : assessed by
   ScenarioAssessment --> QualityScenario : assesses against
@@ -410,11 +387,12 @@ classDiagram
   ScenarioAssessment --> AlternativeEvaluationResult : consolidated by worst value
   ADRContent --> AlternativeEvaluationResult : preserves rule and action
 
-  note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, patterns, reference architectures, or accepted ADRs from prior projects."
+  note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, reference architectures, or accepted ADRs from prior projects."
   note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies."
   note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions. Several tactics may satisfy a policy; each alternative uses one tactic per policy."
   note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
   note for ADRMatch "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded."
+  note for ArchitecturalAlternative "A candidate architecture assembled from tactics, one tactic for each policy it uses."
   note for DiscardedAlternative "Recorded in tactics.json under discarded_alternatives when an unmitigated clash involves two tactics that each serve a mandatory scenario."
   note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; not a separate entity in domain.json. Search compares each policy with this text."
   note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."

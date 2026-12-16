@@ -53,7 +53,7 @@ DATA = ROOT / ".kataliarc"
 FILES: dict[str, Any] = {
     "context.json": {"business_goals": [], "business_requirements": [], "constraints": [], "quality_attributes": [], "quality_scenarios": [], "references": []},
     "utility-tree.json": {"quality_attributes": []},
-    "tactics.json": {"scenario_arguments": [], "tactics": [], "pattern_tactic_interactions": [], "tactic_interactions": [], "alternatives": []},
+    "tactics.json": {"scenario_arguments": [], "tactics": [], "tactic_interactions": [], "alternatives": []},
     "evaluation.json": {"schemes_version": SCHEMES_VERSION, "assessments": []},
     "decision.json": {"selected_alternative_id": None, "status": "indeterminado"},
 }
@@ -61,7 +61,7 @@ MD_FILES = {
     "context.md": "# Contexto\n\nDescribe aquí el problema, objetivos y contexto proporcionados por el cliente.\n",
     "utility-tree.md": "# Árbol de utilidad\n\nPrioridades A/M/B pendientes de confirmación del cliente representante.\n",
     "tactics.md": "# Tácticas y argumentos\n\nCompleta los argumentos y condiciones para todos los escenarios.\n",
-    "alternatives.md": "# Alternativas arquitectónicas\n\nDescribe ensamblados, patrones, tácticas y adaptaciones estructurales.\n",
+    "alternatives.md": "# Alternativas arquitectónicas\n\nDescribe cómo cada alternativa combina tácticas.\n",
     "evaluation.md": "# Evaluación cualitativa\n\nRegistra aquí las respuestas a las preguntas críticas.\n",
     "decision.md": "# Decisión\n\nEstado inicial: indeterminado.\n",
     "decisions/ADR-001.md": "# ADR-001: Decisión arquitectónica\n\n- Estado: propuesto\n- Contexto: pendiente\n- Decisión: pendiente\n- Alternativas: pendiente\n- Trade-offs y preguntas abiertas: pendiente\n",
@@ -70,7 +70,7 @@ MD_FILES_EN = {
     "context.md": "# Context\n\nDescribe the problem, goals, and context provided by the client.\n",
     "utility-tree.md": "# Utility tree\n\nA/M/B priorities pending confirmation by the client representative.\n",
     "tactics.md": "# Tactics and arguments\n\nComplete the arguments and conditions for every scenario.\n",
-    "alternatives.md": "# Architectural alternatives\n\nDescribe assemblies, patterns, tactics, and structural adaptations.\n",
+    "alternatives.md": "# Architectural alternatives\n\nDescribe how each alternative combines tactics.\n",
     "evaluation.md": "# Qualitative evaluation\n\nRecord the answers to the critical questions here.\n",
     "decision.md": "# Decision\n\nInitial status: undetermined.\n",
     "decisions/ADR-001.md": "# ADR-001: Architecture decision\n\n- Status: proposed\n- Context: pending\n- Decision: pending\n- Alternatives: pending\n- Trade-offs and open questions: pending\n",

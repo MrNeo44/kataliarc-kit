@@ -6,6 +6,7 @@ import sys
 import io
 
 import pytest
+from jsonschema import Draft202012Validator
 
 if sys.version_info < (3, 11):
     import tomli as tomllib
@@ -16,6 +17,7 @@ from kataliarc import cli
 from kataliarc.providers import AgentProvider, AgentResult, CodexProvider
 from kataliarc.adapters import ADAPTERS
 from kataliarc.adapters.codex import CODEX_INSTRUCTIONS, CodexAdapter
+from kataliarc.evaluation import evidence_ids
 from kataliarc.wizard import BANNER, render_banner, select_agent
 
 
@@ -79,6 +81,34 @@ def test_validate_accepts_empty_init(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     cli.init("codex")
     assert cli.validate() == 0
+
+
+def test_validate_accepts_tactics_with_and_without_legacy_interactions(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    artifacts = tmp_path / ".kataliarc"
+    tactics_path = artifacts / "tactics.json"
+    tactics = cli.load_json(tactics_path)
+    legacy_key = "_".join(("pattern", "tactic", "interactions"))
+    assert legacy_key not in tactics
+    legacy_id = "legacy-interaction"
+    legacy_tactics = {**tactics, legacy_key: [{"id": legacy_id}]}
+    schema_paths = (
+        Path(__file__).resolve().parents[1] / "schemas/tactics.schema.json",
+        artifacts / "schemas/tactics.schema.json",
+    )
+    for schema_path in schema_paths:
+        schema = cli.load_json(schema_path)
+        assert legacy_key not in schema["properties"]
+        validator = Draft202012Validator(schema)
+        validator.validate(tactics)
+        validator.validate(legacy_tactics)
+
+    assert cli.validate() == 0
+    tactics_path.write_text(json.dumps(legacy_tactics), encoding="utf-8")
+    assert cli.validate() == 0
+    context = cli.load_json(artifacts / "context.json")
+    assert legacy_id not in evidence_ids(context, cli.load_json(tactics_path), artifacts)
 
 
 def test_validate_accepts_source_evidence_and_legacy_entries(tmp_path, monkeypatch):

@@ -109,7 +109,7 @@ def evidence_ids(context: dict, tactics: dict, artifacts_dir: Path | None = None
     if isinstance(references, list):
         found.update(_ids(references))
         found.update(item for item in references if isinstance(item, str) and item.strip())
-    for name in ("tactics", "tactic_interactions", "pattern_tactic_interactions", "alternatives"):
+    for name in ("tactics", "tactic_interactions", "alternatives"):
         found.update(_ids(tactics.get(name, [])))
     for alternative in tactics.get("alternatives", []):
         if isinstance(alternative, dict) and isinstance(alternative.get("tradeoffs"), list):

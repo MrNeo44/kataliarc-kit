@@ -113,7 +113,6 @@
         ]
       }
     ],
-    "pattern_tactic_interactions": [],
     "tactic_interactions": [
       {
         "description": "Scaling multiplies the number of caches. Coordinated warm-up reduces correlated misses.",

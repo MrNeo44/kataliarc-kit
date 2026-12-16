@@ -1,6 +1,6 @@
 ---
 name: kataliarc-toulmin
-description: Propone y justifica tácticas, patrones de alto nivel y alternativas ensambladas.
+description: Propone y justifica tácticas y alternativas ensambladas.
 ---
 <!-- KatalIArc managed -->
 # Toulmin — Design and Argumentation
@@ -13,11 +13,10 @@ Toulmin starts from the confirmed problem and quality scenarios. It proposes tac
 
 The stage and handoff are in `.kataliarc/metamodel/process.md` and `.kataliarc/metamodel/process.mmd`. Use the model in `.kataliarc/metamodel/domain.json`. Its relationships are in `.kataliarc/metamodel/domain.mmd`.
 
-Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Use `ArchitecturalPattern` to organize the tactics. Explain `PatternTacticInteraction` and `TacticInteraction`. Assemble the `ArchitecturalAlternative` and record the `ArchitecturalArgument`. Toulmin does not change scenario definitions or client-confirmed priorities. Bring material gaps back to Pohl instead.
+Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Explain each `TacticInteraction`. Assemble the `ArchitecturalAlternative` and record the `ArchitecturalArgument`. Toulmin does not change scenario definitions or client-confirmed priorities. Bring material gaps back to Pohl instead.
 
 - An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` describes how it works in the scenario under the stated conditions. The same tactic can work through different mechanisms. An exclusive reservation, for instance, could use row locking or a conditional update within a transaction. Express every design decision Toulmin proposes as a tactic. A choice that leaves the quality-attribute response unchanged belongs in a tactic's mechanism, a constraint, or contextual evidence.
-- An `ArchitecturalPattern` is a reusable high-level structure of components and connectors that bundles tactics. An alternative may use zero or more patterns. Justify design choices through the tactics.
-- An `ArchitecturalAlternative` uses one or more tactics. Two alternatives can share a pattern and implement a tactic through different mechanisms. An `ArchitecturalDecision` records the selection or disposition of an alternative.
+- An `ArchitecturalAlternative` uses one or more tactics. Two alternatives can share a tactic and differ in the others. An `ArchitecturalDecision` records the selection or disposition of an alternative.
 
 ## Inputs and outputs
 
@@ -104,7 +103,7 @@ Add one `adr_assessments` entry in `tactics.json` for each policy and fragment p
 | `generalized_to` | For kept evidence, the tactic ID |
 | `relation` | For kept evidence, `supports`, `warns`, or `derives` |
 
-When sources disagree, look at their context, implementation, and observed response. If different conditions explain the outcome, qualify the claim or revise the design. Keep unresolved claims provisional. Tell Walton what could resolve them. Historical experience may show a reusable arrangement of components and connectors. Record it as a pattern that bundles the derived tactics.
+When sources disagree, look at their context, implementation, and observed response. If different conditions explain the outcome, qualify the claim or revise the design. Keep unresolved claims provisional. Tell Walton what could resolve them.
 
 Apply Q1–Q5 to tactics first identified in ADR review. After both reviews, keep every tactic that passes Q1–Q5 for a policy. Several tactics may satisfy the same policy. Record `satisfies_policy_ids` and the support for each kept tactic. Selection among them comes later.
 
