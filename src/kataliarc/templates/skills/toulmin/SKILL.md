@@ -100,7 +100,7 @@ In `alternatives.md`, answer questions 12–16 for each generated alternative in
 
 ## Construct each scenario argument
 
-Give every `scenario_arguments` record a stable `id` and its `scenario_id`. Record `tactic_id` for claims about a member tactic. Use `alternative_id` for arguments specific to an alternative. If an argument justifies a T3 trade-off, cite its ID and explain the benefit and cost for the affected scenario. Cite Pohl's record when an argument relies on a confirmed weakening of a requirement.
+Give every `scenario_arguments` record a stable `id` and its `scenario_id`. Record `tactic_id` for claims about a member tactic. Use `alternative_id` for arguments specific to an alternative. If an argument justifies a T3 trade-off, cite its ID and explain the benefit and cost for the affected scenario.
 
 For each tactic–scenario argument, answer all six questions and record the answers in the corresponding `ArchitecturalArgument` fields.
 

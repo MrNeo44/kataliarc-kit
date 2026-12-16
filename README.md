@@ -261,7 +261,7 @@ Azimut represents nonfunctional requirements as architectural policies, refines 
 | Obstacle | A condition that could prevent the scenario from meeting the measure |
 | Architectural policy | What must hold to remove the obstacle |
 | Mechanism | The catalog tactic's `mechanism` field describes how the tactic satisfies a policy |
-| Realization | The proposed tactic's `mechanism` in `tactics.json` describes how it works here, such as row locking or a conditional update |
+| Implementation | The proposed tactic's `mechanism` in `tactics.json` describes how it works here, such as row locking or a conditional update |
 
 In the metamodel diagram, Mechanism appears as a conceptual entity; in domain.json and the catalog it is stored as the tactic's mechanism field because each catalog tactic has exactly one mechanism.
 
