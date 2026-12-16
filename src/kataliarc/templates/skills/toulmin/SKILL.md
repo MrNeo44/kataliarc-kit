@@ -21,13 +21,13 @@ Read `.kataliarc/metamodel/process.md` and consult `.kataliarc/metamodel/process
 
 - Input: canonical scenarios from `.kataliarc/context.json`, ID groupings from `.kataliarc/utility-tree.json`, and the prepared `.kataliarc/toulmin-input.json`.
 - Output: `.kataliarc/policies.json`, `.kataliarc/policy-matches.json` (written by the kit), `.kataliarc/tactics.json`, `.kataliarc/tactics.md`, and `.kataliarc/alternatives.md`.
-- Handoff: `kataliarc walton evaluate` tests the arguments for each alternative and scenario with their scheme's critical questions.
+- Handoff: `kataliarc walton evaluate` answers the critical questions the kit selects for each alternative and scenario.
 
 ## Elicit tacit knowledge
 
 Tacit architectural knowledge develops through experience and expertise before it is recorded. Stating that knowledge makes it explicit.
 
-Give each `ProjectExperience` (EXP-NN) and `ExpertHeuristic` (HEU-NN) a stable ID in `.kataliarc/tactics.md` under its scenario and cite that ID in the argument's `source_refs`.
+Give each `ProjectExperience` (EXP-NN) and `ExpertHeuristic` (HEU-NN) a stable ID in `.kataliarc/tactics.md` under its scenario and cite that ID in the argument's `source_refs`. Cite it in `backing` when the record supports the claim.
 
 1. When `.kataliarc/toulmin-input.json` contains `tacit_elicitation`, use those answers and do not ask again. Ask the user directly only in an interactive session without that key. For each scenario you elicit directly, ask the user (an engineer or architect) whether they have encountered a similar scenario, how they solved it, and what outcome they observed. Ask before sharing an agent proposal.
 2. For a `not_elicited` entry, record that tacit knowledge was not elicited and include the reason from the package.
@@ -70,7 +70,7 @@ Generalize each kept decision by restating what was done to satisfy the policy w
 
 In `tactics.json`, add one `adr_assessments` entry per policy and fragment pair. Record `policy_id`, `evidence_id`, `decision`, `conditions` as a list, `observed_outcome` as text or null if unreported, `status` (`kept` or `discarded`), and `reason`. For discards, record `failed_question` (`Q2`, `Q3`, or `Q4`). For kept evidence, record `generalized_to` with the tactic ID and `relation` (`supports`, `warns`, or `derives`).
 
-When sources disagree, compare their context, realization, and observed response. Qualify the claim or revise the design when different conditions explain the result. Keep unresolved claims provisional and identify what would resolve them for Walton. When historical experience shows a reusable organization of components and connectors, record it as a pattern that bundles the derived tactics.
+When sources disagree, compare their context, implementation, and observed response. Qualify the claim or revise the design when different conditions explain the result. Keep unresolved claims provisional and identify what would resolve them for Walton. When historical experience shows a reusable organization of components and connectors, record it as a pattern that bundles the derived tactics.
 
 Apply Q1–Q5 to tactics first identified during ADR review. After both reviews, keep every tactic that passes Q1–Q5 for a policy. Several tactics may satisfy the same policy. Record each kept tactic with `satisfies_policy_ids` and its support. Do not choose among them here.
 

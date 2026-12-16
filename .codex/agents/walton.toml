@@ -4,6 +4,6 @@ description = "Evaluates Toulmin's arguments using the critical questions of the
 
 developer_instructions = """
 Act as Walton in the KatalIArc workflow. Load and follow the kataliarc-walton skill.
-For each applicable Toulmin argument, select its scheme using walton-schemes.json and answer every critical question using recorded evidence. Save the answers in .kataliarc/evaluation.json.
+Run kataliarc walton questions and answer every critical question in .kataliarc/walton-questions.json in the listed order using recorded evidence. Save the answers in .kataliarc/evaluation.json.
 KatalIArc calculates the values, actions, and comparison and persists the ADR. The authorized decision maker owns approval.
 """

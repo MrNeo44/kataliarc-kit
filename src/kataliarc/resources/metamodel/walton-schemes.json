@@ -1,8 +1,10 @@
 {
-  "version": "kataliarc-walton-schemes-v1",
+  "version": "kataliarc-walton-schemes-v2",
   "schemes": [
     {
       "id": "tactic",
+      "rule_id": "S1",
+      "when": "always",
       "source": {
         "reference": "Cañete-Valdeón, Ruiz-Cortés & Toro (2016). Defeasible Argumentation of Software Architectures. WICSA 2016.",
         "url": "https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content"
@@ -15,42 +17,114 @@
       "critical_questions": [
         {
           "id": "CQ1",
-          "question": "Does A contain another decision that harms or prevents Q?"
+          "question": "Does the alternative contain another design decision that harms or prevents quality attribute Q?"
         },
         {
           "id": "CQ2",
-          "question": "Does A use another tactic that harms or prevents Q?"
+          "question": "Does the alternative use another tactic that harms or prevents Q?"
         }
       ]
     },
     {
-      "id": "scenario",
+      "id": "cause_to_effect",
+      "rule_id": "S2",
+      "when": "always",
       "source": {
-        "reference": "Cañete-Valdeón, Ruiz-Cortés & Toro (2016). Defeasible Argumentation of Software Architectures. WICSA 2016.",
-        "url": "https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content"
+        "reference": "Walton, Reed & Macagno (2008). Argumentation Schemes. Cambridge University Press.",
+        "url": "https://doi.org/10.1017/CBO9780511802034"
       },
       "premises": [
-        "Scenario s is a behavior of A.",
-        "s satisfies requirement R."
+        "A causal generalization connects the mechanism to the claimed effect.",
+        "The mechanism is applicable in the current scenario."
       ],
-      "conclusion": "A satisfies R.",
+      "conclusion": "The mechanism plausibly produces the claimed effect.",
       "critical_questions": [
         {
           "id": "CQ1",
-          "question": "Are there exceptions to s that invalidate its contribution to R?"
+          "question": "How strong is the causal generalization behind the mechanism?"
         },
         {
           "id": "CQ2",
-          "question": "Are there other scenarios of A that harm R?"
+          "question": "Is the cited evidence strong enough to support it?"
         },
         {
           "id": "CQ3",
-          "question": "Does s harm another requirement R'?"
+          "question": "Are there other causal factors, including the other tactics of the alternative, that could interfere with the effect in this case?"
+        }
+      ]
+    },
+    {
+      "id": "expert_opinion",
+      "rule_id": "S3",
+      "when": "backing_cites_heu",
+      "source": {
+        "reference": "Walton, Reed & Macagno (2008). Argumentation Schemes. Cambridge University Press.",
+        "url": "https://doi.org/10.1017/CBO9780511802034"
+      },
+      "premises": [
+        "Source E has expertise in domain D.",
+        "E asserts claim C, which falls within D."
+      ],
+      "conclusion": "C is presumptively acceptable.",
+      "critical_questions": [
+        {
+          "id": "CQ1",
+          "question": "Expertise: How credible is the source as an expert?"
+        },
+        {
+          "id": "CQ2",
+          "question": "Field: Is the source an expert in the field of the claim?"
+        },
+        {
+          "id": "CQ3",
+          "question": "Opinion: What did the source assert that implies the claim?"
+        },
+        {
+          "id": "CQ4",
+          "question": "Trustworthiness: Is the source personally reliable?"
+        },
+        {
+          "id": "CQ5",
+          "question": "Consistency: Is the claim consistent with other experts and records?"
+        },
+        {
+          "id": "CQ6",
+          "question": "Backup evidence: Is the source's assertion based on evidence?"
+        }
+      ]
+    },
+    {
+      "id": "analogy",
+      "rule_id": "S4",
+      "when": "backing_cites_exp_or_retained_adr",
+      "source": {
+        "reference": "Walton, Reed & Macagno (2008). Argumentation Schemes. Cambridge University Press.",
+        "url": "https://doi.org/10.1017/CBO9780511802034"
+      },
+      "premises": [
+        "Cases C1 and C2 are similar in the relevant respects.",
+        "Claim C holds in C1."
+      ],
+      "conclusion": "C plausibly holds in C2.",
+      "critical_questions": [
+        {
+          "id": "CQ1",
+          "question": "Are the cases similar in the respects relevant to the claim?"
+        },
+        {
+          "id": "CQ2",
+          "question": "Is there a relevant difference that breaks the analogy?"
+        },
+        {
+          "id": "CQ3",
+          "question": "Is there another similar case where the result was the opposite?"
         }
       ]
     },
     {
       "id": "compensation",
+      "rule_id": "S5",
+      "when": "alternative_has_tradeoff",
       "source": {
         "reference": "Cañete-Valdeón, Ruiz-Cortés & Toro (2016). Defeasible Argumentation of Software Architectures. WICSA 2016.",
         "url": "https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content"
@@ -64,97 +138,19 @@
       "critical_questions": [
         {
           "id": "CQ1",
-          "question": "Does D1 have other costs besides N?"
+          "question": "Does the decision carry costs other than the recorded one?"
         },
         {
           "id": "CQ2",
-          "question": "Does D2 have costs that were not considered?"
+          "question": "Does the enabled decision carry costs not yet considered?"
         },
         {
           "id": "CQ3",
-          "question": "Is there a D3 that achieves P without the cost?"
+          "question": "Is there another decision that achieves the benefit without the cost?"
         },
         {
           "id": "CQ4",
-          "question": "Is D2's contribution to P enough to justify N?"
-        }
-      ]
-    },
-    {
-      "id": "weakening",
-      "source": {
-        "reference": "Cañete-Valdeón, Ruiz-Cortés & Toro (2016). Defeasible Argumentation of Software Architectures. WICSA 2016.",
-        "url": "https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content"
-      },
-      "premises": [
-        "Requirement R and property P are incompatible.",
-        "A weaker R′ is compatible with P."
-      ],
-      "conclusion": "R may be weakened to R′ to accommodate P.",
-      "critical_questions": [
-        {
-          "id": "CQ1",
-          "question": "Could resources be redistributed or increased to meet both R and P?"
-        },
-        {
-          "id": "CQ2",
-          "question": "Were other weakenings of R considered?"
-        },
-        {
-          "id": "CQ3",
-          "question": "Which criterion decided to weaken R instead of P?"
-        }
-      ]
-    },
-    {
-      "id": "expert_opinion",
-      "source": {
-        "reference": "Walton, Reed & Macagno (2008). Argumentation Schemes. Cambridge University Press.",
-        "url": "https://doi.org/10.1017/CBO9780511802034"
-      },
-      "premises": [
-        "Source E has expertise in domain D.",
-        "E asserts claim C, which falls within D."
-      ],
-      "conclusion": "C is presumptively acceptable.",
-      "critical_questions": [
-        {
-          "id": "CQ1",
-          "question": "Is the source an expert in this domain?"
-        },
-        {
-          "id": "CQ2",
-          "question": "Does the claim follow from what the expert said?"
-        },
-        {
-          "id": "CQ3",
-          "question": "Is it consistent with other experts and evidence?"
-        }
-      ]
-    },
-    {
-      "id": "analogy",
-      "source": {
-        "reference": "Walton, Reed & Macagno (2008). Argumentation Schemes. Cambridge University Press.",
-        "url": "https://doi.org/10.1017/CBO9780511802034"
-      },
-      "premises": [
-        "Cases C1 and C2 are similar in the relevant respects.",
-        "Claim C holds in C1."
-      ],
-      "conclusion": "C plausibly holds in C2.",
-      "critical_questions": [
-        {
-          "id": "CQ1",
-          "question": "Are the cases similar in the relevant respects?"
-        },
-        {
-          "id": "CQ2",
-          "question": "Is there a relevant difference that breaks the analogy?"
-        },
-        {
-          "id": "CQ3",
-          "question": "Is there a similar case with the opposite result?"
+          "question": "Is the benefit enough to justify the cost?"
         }
       ]
     }

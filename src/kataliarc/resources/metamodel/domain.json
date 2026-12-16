@@ -405,16 +405,17 @@
       }
     },
     "ArgumentAssessment": {
-      "description": "The critical-question evaluation of a Toulmin argument under one scheme.",
+      "description": "The answers to the critical questions the kit selected for a Toulmin argument.",
       "attributes": {
         "argument_ref": "string",
-        "scheme": "ArgumentationScheme.id",
+        "schemes": "ArgumentationScheme.id[]",
         "answers": "CriticalQuestionAnswer[]"
       }
     },
     "CriticalQuestionAnswer": {
       "description": "An answer to a critical question, traceable to recorded evidence.",
       "attributes": {
+        "scheme": "ArgumentationScheme.id",
         "cq_id": "string",
         "answer": "string or null",
         "result": "SATISFIED | DEFEATED | OPEN | MITIGATED",
@@ -426,6 +427,8 @@
       "description": "An argument pattern and its critical questions, sourced to Cañete et al. (2016) or Walton, Reed & Macagno (2008).",
       "attributes": {
         "id": "string",
+        "rule_id": "string",
+        "when": "string",
         "source": "object",
         "premises": "string[]",
         "conclusion": "string",
@@ -879,14 +882,15 @@
     {
       "from": "ArgumentAssessment",
       "to": "ArgumentationScheme",
-      "name": "uses_scheme",
-      "meaning": "Each argument assessment selects the scheme that matches the backing."
+      "name": "applies_schemes",
+      "cardinality": {"argument_assessment": "0..*", "argumentation_scheme": "1..*"},
+      "meaning": "Each argument assessment applies the schemes selected by the kit."
     },
     {
       "from": "ArgumentAssessment",
       "to": "CriticalQuestionAnswer",
       "name": "answers",
-      "meaning": "Record one answer for every critical question of the selected scheme."
+      "meaning": "Record one answer for every critical question of the selected schemes."
     },
     {
       "from": "ScenarioAssessment",
