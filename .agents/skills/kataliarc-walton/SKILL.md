@@ -7,23 +7,31 @@ metadata:
 <!-- KatalIArc managed -->
 # Walton — Critical-question evaluation
 
-Toulmin is the proponent. Walton evaluates its arguments by answering the kit's critical questions. Read `.kataliarc/context.json`, `.kataliarc/tactics.json`, and `.kataliarc/schemas/evaluation.schema.json`.
+Toulmin puts forward the arguments. Walton evaluates them by answering the kit's critical questions. Start with `.kataliarc/context.json`, `.kataliarc/tactics.json`, and `.kataliarc/schemas/evaluation.schema.json`.
 
 ## Read the selected critical questions
 
-Run `kataliarc walton questions`. The kit applies rules S1–S5 from `.kataliarc/metamodel/walton-schemes.json` and writes the ordered selection to `.kataliarc/walton-questions.json`. Copy its `schemes_version` to `evaluation.json`.
+Run `kataliarc walton questions`. The kit uses rules S1–S5 from `.kataliarc/metamodel/walton-schemes.json`. It writes the questions in order to `.kataliarc/walton-questions.json`. Copy the list's `schemes_version` to `evaluation.json`.
 
-Create one `assessments` row per alternative and non-blocked scenario with `alternative_id`, `scenario_id`, and `argument_assessments`. For each selected argument in that pair, copy its `argument_ref` and `schemes`. Use `argument_assessments: []` when the pair has no selected arguments.
+Each alternative and non-blocked scenario pair gets one row in `assessments`. The row holds `alternative_id`, `scenario_id`, and `argument_assessments`. Copy `argument_ref` and `schemes` for each selected argument. If none apply to the pair, use `argument_assessments: []`.
 
 ## Answer the selected critical questions
 
-Copy `scheme` and `cq_id` into one `answers` entry per listed question. Do not add, remove, or reorder questions. Record `answer` and `evidence_refs`, then assign one `result`.
+Use the exact list and order from the kit. Each question gets one entry in `answers` with its `scheme` and `cq_id`. Fill in `answer` and `evidence_refs` before assigning one `result`.
 
 - `SATISFIED` means the answer supports the argument on that question.
-- `DEFEATED` means direct evidence answers against the argument. Include a `DIRECTA` reference to that evidence.
-- `OPEN` means information is missing. Describe the gap in `answer`, or use null if the answer is unavailable.
-- `MITIGATED` means there is a problem and a concrete mitigation. Record it in `mitigation`.
+- `DEFEATED` means direct evidence goes against the argument. Cite it with a `DIRECTA` reference.
+- `OPEN` means information is missing. Describe the gap in `answer`. Use null if the answer is unavailable.
+- `MITIGATED` means the problem has a concrete mitigation. Record it in `mitigation`.
 
-Use `{ "kind": "DIRECTA|INFERENCIA|ANALOGIA|CATALOGO", "reference": "recorded ID" }` for evidence. Use exact IDs from the context and references, repository findings, `HEU` or `EXP` records in `tactics.md`, policies, tactics, interactions, trade-offs, or retained historical ADR fragments in `policy-matches.json`. For compensation questions, read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
+An evidence reference uses `{ "kind": "DIRECTA|INFERENCIA|ANALOGIA|CATALOGO", "reference": "recorded ID" }`. Cite exact IDs from these records.
 
-Use `evaluation.md` for the explanation of CQ answers when needed. KatalIArc calculates the grades, rules, actions, and scenario comparison through `kataliarc walton decide`. Leave the ADR decision to the authorized decision maker.
+- Context and references
+- Repository findings
+- `HEU` or `EXP` records in `tactics.md`
+- Policies, tactics, interactions, and trade-offs
+- Retained historical ADR fragments in `policy-matches.json`
+
+For compensation questions, read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
+
+If CQ answers need more explanation, use `evaluation.md`. The kit calculates grades, rules, and actions through `kataliarc walton decide`. The command also compares the alternatives by scenario. The ADR decision belongs to the authorized decision maker.

@@ -7,41 +7,57 @@ description: Elicita contexto y estructura escenarios de calidad y prioridades c
 
 ## Role in the process
 
-Own the opening process segment: collect stakeholder context, characterize the problem, identify goals, requirements, constraints, quality attributes, and scenarios, then surface missing information and assumptions. Check whether information is sufficient to hand off. Do not design or evaluate architectural alternatives.
+Pohl starts with the stakeholders' context and the problem they need to solve. Identify goals, requirements, and constraints. Then identify quality attributes and scenarios, along with gaps and assumptions. Check whether the information is ready for a handoff. Design and evaluation belong to the later roles.
 
 ## Process and metamodel guidance
 
-Before eliciting, read `.kataliarc/metamodel/process.md` and consult `.kataliarc/metamodel/process.mmd` for the activity flow. Use `.kataliarc/metamodel/domain.json` as the domain model and `.kataliarc/metamodel/domain.mmd` as its relationship overview. Pohl owns the opening stages and priority confirmation: elicit `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint`; frame `ArchitecturalProblem` and `ArchitecturalDriver`; identify `QualityAttribute` and elicit measurable `QualityScenario` records. Group scenarios with `UtilityTreeBranch` references. Do not create tactics, alternatives, assessments, or decisions.
+Before eliciting, read `.kataliarc/metamodel/process.md` and check the activity flow in `.kataliarc/metamodel/process.mmd`. The domain model is in `.kataliarc/metamodel/domain.json`. Its relationships are shown in `.kataliarc/metamodel/domain.mmd`.
+
+Pohl handles elicitation and priority confirmation. Start with `Stakeholder`, `BusinessProblem`, and `BusinessGoal`. Elicit `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint` as well. Use these records to frame the `ArchitecturalProblem` and `ArchitecturalDriver`. Identify each `QualityAttribute` and elicit measurable `QualityScenario` records. Group those scenarios with `UtilityTreeBranch` references. The later stages produce tactics, alternatives, assessments, and decisions.
 
 ## Inputs and outputs
 
-- `.kataliarc/context.md`: free-form context and notes supplied by you or the client. Read this before eliciting; add or clarify stakeholder-provided information here when useful.
-- `.kataliarc/context.json`: structured source of truth for business goals, requirements, constraints, quality attributes, scenarios, and confirmed priorities. `kataliarc pohl elicit` updates this file from the supplied context. Do not invent missing facts.
-- `.kataliarc/utility-tree.json`: groups scenario IDs under quality attributes. `kataliarc pohl prioritize` updates confirmed priorities in `context.json` and organizes the ID references here. Do not copy scenario descriptions or priorities into the tree.
-- Handoff: `kataliarc toulmin design` uses these scenarios to propose tactics and alternatives.
+- `.kataliarc/context.md` holds free-form context and notes from you or the client. Read it before eliciting. Add or clarify stakeholder information there when useful.
+- `.kataliarc/context.json` is the source of truth for business goals, requirements, and constraints. It also holds quality attributes, scenarios, and confirmed priorities. `kataliarc pohl elicit` updates it from the supplied context. Keep gaps and assumptions separate from documented facts.
+- `.kataliarc/utility-tree.json` groups scenario IDs under quality attributes. `kataliarc pohl prioritize` organizes those references and updates confirmed priorities in `context.json`. The tree contains only the IDs under each quality attribute.
+- `kataliarc toulmin design` uses the scenarios to propose tactics and alternatives.
 
 ### How to carry out Pohl's phases
 
-Apply the requested phase directly in the current session.
+Carry out the requested phase in the current session.
 
-1. Review the stakeholder information in `.kataliarc/context.md`, the existing `.kataliarc/context.json`, and the relevant sources supplied for the project.
-2. During elicitation, review the source entities before deriving quality scenarios. In `context.json`, record `BusinessProblem` in `business_problems`, `BusinessGoal` in `business_goals`, `BusinessRequirement` in `business_requirements`, `ArchitecturalContext` in `architectural_context`, and `ArchitecturalConstraint` in `constraints`.
+1. Start with the stakeholder information in `.kataliarc/context.md` and the existing `.kataliarc/context.json`. Review the relevant sources supplied for the project.
+2. Review the source entities before deriving quality scenarios. Store them in `context.json` using these fields.
 
-   On each source record, use `provenance` to cite the source or note what you checked. Set `evidence_status` to `documentada` for information backed by a supplied source, `inferencia/hipótesis` for an inference or assumption, or `desconocida` for missing information.
+   | Entity | Field |
+   | --- | --- |
+   | `BusinessProblem` | `business_problems` |
+   | `BusinessGoal` | `business_goals` |
+   | `BusinessRequirement` | `business_requirements` |
+   | `ArchitecturalContext` | `architectural_context` |
+   | `ArchitecturalConstraint` | `constraints` |
 
-3. Resolve gaps when the supplied sources establish an answer and cite the source of each resolution. Ask the user a targeted question only about information that remains undocumented after reviewing those sources. When delegated, pass the question to the coordinating session. Record the sources checked, the open question, and its impact. If the user confirms the information, set its `evidence_status` to `documentada` and cite the confirmation in `provenance`.
+   On each record, use `provenance` to cite the source or note what you checked. Set `evidence_status` by how you know the information.
 
-   If confirmation is unavailable for a noncritical gap, you may proceed with an explicit assumption. Write the assumption in `assumption`, its risk in `risk`, and its impact on the decision in `impact`. Set the source record's `evidence_status` to `inferencia/hipótesis` and keep dependent work provisional.
+   | Value | Use for |
+   | --- | --- |
+   | `documentada` | Information backed by a supplied source |
+   | `inferencia/hipótesis` | An inference or assumption |
+   | `desconocida` | Missing information |
 
-   Set `critical: true` on source records for compliance, regulatory, and standards requirements, business and stakeholder priorities, and acceptable trade-offs between quality attributes. These records require explicit confirmation. For an unresolved critical gap, record it in `missing_information`, ask the user to confirm it, and set the source record's `evidence_status` to `desconocida`. Block each scenario that depends on it. Defer tactics, alternatives, and decisions that depend on those scenarios until the source is confirmed.
+3. Resolve gaps the supplied sources can answer. Cite the source for each answer. Ask the user a targeted question only about information still undocumented after this review. If delegated, send the question through the coordinating session. Record the sources checked, the open question, and its impact. If the user confirms the information, set `evidence_status` to `documentada` and cite the confirmation in `provenance`.
+
+   You may proceed with a recorded assumption if confirmation is unavailable for a noncritical gap. Put the assumption in `assumption` and its risk in `risk`. Explain the effect on the decision in `impact`. Set the source record's `evidence_status` to `inferencia/hipótesis`. Dependent work stays provisional.
+
+   Set `critical: true` on source records for compliance, regulatory, and standards requirements. The same flag applies to business and stakeholder priorities and to acceptable trade-offs between quality attributes. These records require explicit confirmation. Record an unresolved critical gap in `missing_information` and ask the user to confirm it. Set the source record's `evidence_status` to `desconocida`. Block each scenario that depends on the gap. Defer tactics, alternatives, and decisions that depend on those scenarios until the source is confirmed.
 
    In the KatalIArc practitioner survey (n = 12), respondents identified compliance or regulation (83%), business and stakeholder priorities (75%), and acceptable quality trade-offs (67%) as information that requires explicit validation.
 
-4. Derive quality scenarios from the reviewed source records. Assign a stable `id` to each referenced source record and list those IDs in each scenario's `source_refs`. Set each `QualityScenario`'s `evidence_status` independently, using the evidence for that scenario.
-5. During prioritization, record stakeholder-confirmed priorities in `context.json` and group scenario IDs in `utility-tree.json`.
-6. Use `kataliarc validate` to check the source evidence fields and verify that the utility-tree references point to existing scenarios under the correct quality attributes.
-7. Report what is ready for Toulmin and list any blocked scenarios with their unconfirmed critical source IDs and open questions.
+4. Derive quality scenarios from the reviewed sources. Give each referenced source record a stable `id`. List those IDs in the scenario's `source_refs`. Each `QualityScenario` gets its own `evidence_status` based on the evidence for that scenario.
+5. During prioritization, put stakeholder-confirmed priorities in `context.json`. Group the scenario IDs in `utility-tree.json`.
+6. Run `kataliarc validate` to check the source evidence fields. It also checks that each utility-tree reference points to an existing scenario under the right quality attribute.
+7. Tell Toulmin what is ready. List blocked scenarios with their unconfirmed critical source IDs and open questions.
 
-Preserve provenance and missing information; do not turn inferences into facts. Set priority to `A`, `M`, or `B` only when the client representative confirms it. Keep `mandatory` separate from priority. When prioritizing, update priority in `context.json` and keep the utility tree as ID references only.
+Keep the provenance and any gaps in the record. Inferences retain their evidence status. Set priority to `A`, `M`, or `B` only when the client representative confirms it. The `mandatory` flag is separate from priority. During prioritization, update the priority in `context.json` and leave only ID references in the utility tree.
 
-If a later stage reveals changed or missing requirements, return to the relevant Pohl elicitation step and update the traceable context and scenarios before design continues.
+If a later stage reveals changed or missing requirements, return to the relevant Pohl elicitation step. Update the context and scenarios with their sources before design continues.
