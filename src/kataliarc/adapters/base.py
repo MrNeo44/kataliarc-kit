@@ -88,7 +88,7 @@ class BaseAdapter:
 RECORD_INSTRUCTIONS = """<!-- KatalIArc managed -->
 # KatalIArc Kit
 
-Use `.kataliarc/` as the architecture decision record. Preserve traceability and uncertainty labels. Record hypotheses and evidence separately, and distinguish qualitative judgments from verified compliance. Keep decisions provisional when evidence or stakeholder confirmation is missing.
+Keep the architecture decision record in `.kataliarc/`. Preserve the links between records and their sources, along with the uncertainty labels. Record hypotheses and evidence separately. Distinguish qualitative judgments from verified compliance. Decisions stay provisional when evidence or stakeholder confirmation is missing.
 """
 COMMON_INSTRUCTIONS = RECORD_INSTRUCTIONS + """
 Use the installed methodology guides to carry out the requested phase. Apply `kataliarc-pohl` for elicitation and the utility tree, `kataliarc-toulmin` for architectural design and argumentation, and `kataliarc-walton` to answer the critical questions the kit selects for Toulmin's arguments.

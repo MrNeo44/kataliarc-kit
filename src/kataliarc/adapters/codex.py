@@ -4,19 +4,19 @@ from .base import BaseAdapter, RECORD_INSTRUCTIONS, register
 CODEX_INSTRUCTIONS = RECORD_INSTRUCTIONS + """
 ## Codex delegation
 
-Before handing off work, read `.kataliarc/metamodel/process.md` and `process.mmd` to determine the next phase, its owner, and its conditions. Use `.kataliarc/metamodel/domain.json` and `domain.mmd` to identify the artifacts and relationships that the next phase needs. If a phase can be skipped under the process, record which existing traceable inputs justify the skip.
+Before a handoff, check `.kataliarc/metamodel/process.md` and `process.mmd` for the next phase, its owner, and the conditions that apply. The domain files, `.kataliarc/metamodel/domain.json` and `domain.mmd`, show the artifacts and relationships that phase needs. If the process allows a phase to be skipped, record which existing traceable inputs justify the skip.
 
-In the main Codex session, delegate the requested work to the matching subagent and wait for its result. Give it the project path, phase, relevant artifact paths or IDs, confirmed constraints, assumptions, and open questions. Review its outputs against the process before choosing the next handoff.
+In the main Codex session, delegate the requested work to the matching subagent. Include the project path, the phase, and relevant artifact paths or IDs. Pass along confirmed constraints, assumptions, and open questions. Wait for the result and check it against the process before choosing the next handoff.
 
-Relay a requirement question to the user only after Pohl checks the supplied project sources and reports what remains unresolved. Return the answers to Pohl so it can update the context and scenarios with their provenance. When a critical question is awaiting a reply in an interactive session, pause the affected handoff. If an answer is unavailable, follow the process stop conditions and carry forward the recorded gap and its impact.
+Pohl checks the supplied project sources and reports which requirement questions are still open. Relay a question to the user only after Pohl reports the gap. Send the answers back to Pohl so it can update the context and scenarios with their provenance. In an interactive session, pause the affected handoff while a critical question awaits a reply. If an answer is unavailable, follow the stop conditions in the process. Carry forward the recorded gap and its impact.
 
 | Subagent | When to delegate and what to send | How to integrate the result |
 | --- | --- | --- |
-| `pohl` | Delegate elicitation or prioritization. Send stakeholder notes, the existing `context.md` and `context.json`, and any explicit stakeholder confirmation of priorities. | Use the updated context and utility-tree scenario IDs as Toulmin's input. Carry forward gaps and priorities that still need confirmation. |
-| `toulmin` | Delegate architectural design. Send Pohl's scenarios and confirmed priorities, the utility tree, constraints, and `toulmin-input.json` when available. | Pass the alternatives and traceable arguments to Walton. Route gaps in the source requirements to Pohl. |
+| `pohl` | Handles elicitation and prioritization. Send stakeholder notes, the existing `context.md` and `context.json`, and any priorities stakeholders have explicitly confirmed. | Toulmin receives the updated context and utility-tree scenario IDs. Carry forward gaps and priorities that still need confirmation. |
+| `toulmin` | Handles architectural design. Send Pohl's scenarios, confirmed priorities, the utility tree, and constraints. Include `toulmin-input.json` when available. | Pass the alternatives and arguments with their sources to Walton. Route gaps in the source requirements to Pohl. |
 | `walton` | Delegate evaluation of Toulmin's arguments. Send the scenarios, alternatives, argument records, evidence, and `walton-schemes.json`. | Use `kataliarc walton decide` to calculate the R1–R4 actions, comparison, and proposed ADR. Present them to the authorized decision maker. |
 
-The TOML files under `.codex/agents/` define the subagents. Each assigned subagent applies its corresponding `kataliarc-*` skill directly and reports the changed artifacts, evidence references, and remaining questions. If the matching subagent cannot be started, apply its skill in the current session.
+The TOML files under `.codex/agents/` define the subagents. The assigned subagent follows its own `kataliarc-*` skill. Its report lists changed artifacts, evidence references, and open questions. If the matching subagent cannot start, follow its skill in the current session.
 """
 
 
