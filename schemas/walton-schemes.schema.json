@@ -8,7 +8,7 @@
   ],
   "properties": {
     "version": {
-      "const": "kataliarc-walton-schemes-v1"
+      "const": "kataliarc-walton-schemes-v2"
     },
     "schemes": {
       "type": "array",
@@ -16,6 +16,8 @@
         "type": "object",
         "required": [
           "id",
+          "rule_id",
+          "when",
           "source",
           "premises",
           "conclusion",
@@ -25,11 +27,27 @@
           "id": {
             "enum": [
               "tactic",
-              "scenario",
-              "compensation",
-              "weakening",
+              "cause_to_effect",
               "expert_opinion",
-              "analogy"
+              "analogy",
+              "compensation"
+            ]
+          },
+          "rule_id": {
+            "enum": [
+              "S1",
+              "S2",
+              "S3",
+              "S4",
+              "S5"
+            ]
+          },
+          "when": {
+            "enum": [
+              "always",
+              "backing_cites_heu",
+              "backing_cites_exp_or_retained_adr",
+              "alternative_has_tradeoff"
             ]
           },
           "source": {
@@ -87,8 +105,8 @@
         },
         "additionalProperties": false
       },
-      "minItems": 6,
-      "maxItems": 6
+      "minItems": 5,
+      "maxItems": 5
     }
   },
   "additionalProperties": false

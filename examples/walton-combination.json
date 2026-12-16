@@ -125,7 +125,7 @@
     ]
   },
   "evaluation": {
-    "schemes_version": "kataliarc-walton-schemes-v1",
+    "schemes_version": "kataliarc-walton-schemes-v2",
     "assessments": [
       {
         "alternative_id": "ALT-003",
@@ -133,11 +133,15 @@
         "argument_assessments": [
           {
             "argument_ref": "ARG-01",
-            "scheme": "tactic",
+            "schemes": [
+              "tactic",
+              "cause_to_effect"
+            ],
             "answers": [
               {
+                "scheme": "tactic",
                 "cq_id": "CQ1",
-                "answer": "The simulated trace supports the benefit of cache hits.",
+                "answer": "The simulated trace shows that version checks stayed within the latency target for warm traffic.",
                 "evidence_refs": [
                   {
                     "kind": "DIRECTA",
@@ -147,6 +151,7 @@
                 "result": "SATISFIED"
               },
               {
+                "scheme": "tactic",
                 "cq_id": "CQ2",
                 "answer": "Cold replicas can overload storage when they start together.",
                 "evidence_refs": [
@@ -157,6 +162,42 @@
                 ],
                 "result": "MITIGATED",
                 "mitigation": "Stagger cache warm-up before routing traffic to new replicas."
+              },
+              {
+                "scheme": "cause_to_effect",
+                "cq_id": "CQ1",
+                "answer": "A fresh cached response avoids a storage read.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-TRACE"
+                  }
+                ],
+                "result": "SATISFIED"
+              },
+              {
+                "scheme": "cause_to_effect",
+                "cq_id": "CQ2",
+                "answer": "The simulated run recorded fewer storage reads as cache hits increased.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-TRACE"
+                  }
+                ],
+                "result": "SATISFIED"
+              },
+              {
+                "scheme": "cause_to_effect",
+                "cq_id": "CQ3",
+                "answer": "The hypothetical warm-traffic trace isolates the cache hit effect. Cold starts are covered by the rollout mitigation.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-LOAD"
+                  }
+                ],
+                "result": "SATISFIED"
               }
             ]
           }
@@ -168,9 +209,37 @@
         "argument_assessments": [
           {
             "argument_ref": "ARG-02",
-            "scheme": "scenario",
+            "schemes": [
+              "tactic",
+              "cause_to_effect"
+            ],
             "answers": [
               {
+                "scheme": "tactic",
+                "cq_id": "CQ1",
+                "answer": "The fictional rollout kept version checks enabled on every replica.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-VERSION"
+                  }
+                ],
+                "result": "SATISFIED"
+              },
+              {
+                "scheme": "tactic",
+                "cq_id": "CQ2",
+                "answer": "The simulated cache misses returned the authoritative version.",
+                "evidence_refs": [
+                  {
+                    "kind": "DIRECTA",
+                    "reference": "EV-VERSION"
+                  }
+                ],
+                "result": "SATISFIED"
+              },
+              {
+                "scheme": "cause_to_effect",
                 "cq_id": "CQ1",
                 "answer": "The tested version check prevents stale reads during the hypothetical run.",
                 "evidence_refs": [
@@ -182,6 +251,7 @@
                 "result": "SATISFIED"
               },
               {
+                "scheme": "cause_to_effect",
                 "cq_id": "CQ2",
                 "answer": "The fictional rollout run retained version checks.",
                 "evidence_refs": [
@@ -193,6 +263,7 @@
                 "result": "SATISFIED"
               },
               {
+                "scheme": "cause_to_effect",
                 "cq_id": "CQ3",
                 "answer": "The hypothetical read respects the acknowledged-write requirement.",
                 "evidence_refs": [

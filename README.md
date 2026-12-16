@@ -105,7 +105,7 @@ When you select Codex in `kataliarc init`, KatalIArc installs three native subag
 | --- | --- | --- |
 | `pohl` | `.codex/agents/pohl.toml` | Elicits context and quality scenarios, records confirmed priorities, and organizes the utility tree. |
 | `toulmin` | `.codex/agents/toulmin.toml` | Consults explicit sources and elicits experience before proposing and justifying architectural alternatives. |
-| `walton` | `.codex/agents/walton.toml` | Classifies Toulmin's arguments and answers their critical questions. |
+| `walton` | `.codex/agents/walton.toml` | Answers the critical questions the kit selects for Toulmin's arguments. |
 
 Each subagent follows a methodology guide under `.agents/skills/`. The guides `kataliarc-pohl`, `kataliarc-toulmin`, and `kataliarc-walton` specify the steps and artifact contracts for their respective roles.
 
@@ -129,6 +129,7 @@ kataliarc help pohl
 kataliarc pohl elicit
 kataliarc pohl prioritize
 kataliarc toulmin design
+kataliarc walton questions
 kataliarc walton evaluate
 kataliarc walton decide
 kataliarc decide --help
@@ -155,7 +156,8 @@ kataliarc update --global --dry-run
 | `toulmin design` | Proposes tactics and documents the generated alternatives | Toulmin |
 | `toulmin match` | Matches saved architectural policies to catalog tactics and historical ADRs | None |
 | `toulmin assemble` | Generates all policy-tactic combinations and resolves unmitigated clashes | Deterministic rules |
-| `walton evaluate` | Classifies applicable arguments and answers each scheme's critical questions | Walton |
+| `walton questions` | Selects critical questions per argument using rules S1–S5 | Deterministic rules |
+| `walton evaluate` | Answers the selected critical questions with evidence | Walton |
 | `walton decide` | Calculates values and R1–R4 actions, compares alternatives, and records the ADR | Deterministic rules |
 | `validate` | Checks artifact structure and some references | None; automatic validation |
 | `status` | Shows artifact status | None; local status check |
@@ -163,7 +165,7 @@ kataliarc update --global --dry-run
 | `doctor` | Diagnoses the installation and its resources | None; automatic diagnostics |
 | `update` | Updates KatalIArc-managed resources | None; automatic maintenance |
 
-Agent phases invoke the provider configured by `init`. With Codex, the prompt asks the main session to delegate the phase to its matching subagent and wait for the result. If delegation is unavailable, it asks the session to apply the skill directly. The matching, assembly, and Walton decision commands run locally.
+Agent phases invoke the provider configured by `init`. With Codex, the prompt asks the main session to delegate the phase to its matching subagent and wait for the result. If delegation is unavailable, it asks the session to apply the skill directly. Matching, assembly, question selection, and the Walton decision command run locally.
 
 ```sh
 kataliarc pohl elicit
@@ -206,7 +208,7 @@ The Toulmin `design` action prepares repository evidence. Toulmin asks about com
 | --- | --- | --- | --- |
 | Pohl | Elicit stakeholder context, business problem/goals/requirements, constraints, drivers, and quality scenarios; expose gaps and confirm priorities | `Stakeholder`, `BusinessProblem`, `BusinessGoal`, `BusinessRequirement`, `ArchitecturalProblem`, `ArchitecturalConstraint`, `ArchitecturalDriver`, `QualityScenario`, `UtilityTreeBranch` | Toulmin receives traceable scenarios and constraints; priorities remain in `context.json` |
 | Toulmin | Use explicit sources and elicited knowledge to justify tactics, interactions, and assembled alternatives | `ProjectExperience`, `ExpertHeuristic`, `Obstacle`, `ArchitecturalPolicy`, `PolicyMatch`, `ArchitecturalTactic`, `ArchitecturalPattern`, `ArchitecturalArgument`, `ArchitecturalAlternative` | Walton evaluates the alternatives |
-| Walton | Evaluate each applicable argument with the critical questions of its scheme | `ScenarioAssessment`, `ArgumentAssessment`, `ArgumentationScheme`, `CriticalQuestionAnswer` | The kit writes the R1–R4 outcomes, comparison, and proposed ADR for the decision maker |
+| Walton | Answer the critical questions the kit selects for each applicable argument | `ScenarioAssessment`, `ArgumentAssessment`, `ArgumentationScheme`, `CriticalQuestionAnswer` | The kit writes the R1–R4 outcomes, comparison, and proposed ADR for the decision maker |
 
 Each skill file states its scope, inputs, outputs, and handoff. KatalIArc installs the machine-readable domain vocabulary in `.kataliarc/metamodel/domain.json`, its entity diagram in `domain.mmd`, the process guidance in `process.md`, and its activity diagram in `process.mmd`. `domain.json` defines the domain vocabulary. `walton-schemes.json` provides the argument patterns and critical questions. Schemas validate artifact structure. Each skill is instructed to read the shared process and use only its relevant concepts.
 
@@ -214,9 +216,17 @@ An `ArchitecturalTactic` is a design decision that influences a quality attribut
 
 ### Walton critical-question evaluation
 
-Toulmin proposes and defends the design. Walton evaluates each argument applicable to an alternative and non-blocked scenario. The catalog defines tactic, scenario, compensation, and weakening schemes, with expert opinion and analogy for claims grounded in `HEU` and `EXP` records. [Cañete-Valdeón, Ruiz-Cortés & Toro (2016)](https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content), [Walton, Reed & Macagno (2008)](https://doi.org/10.1017/CBO9780511802034)
+Toulmin proposes and defends the design. `kataliarc walton questions` applies rules S1–S5 for each applicable argument, alternative, and non-blocked scenario. It writes the scheme IDs and their questions to `.kataliarc/walton-questions.json` in ID order. The question catalog draws on two sources. [Cañete-Valdeón, Ruiz-Cortés & Toro (2016)](https://idus.us.es/server/api/core/bitstreams/5f7b6708-78cb-43f3-8068-e537a8ef2d67/content), [Walton, Reed & Macagno (2008)](https://doi.org/10.1017/CBO9780511802034)
 
-`kataliarc walton evaluate` records one scheme and one answer per critical question for each applicable argument in `evaluation.json`. Cite exact evidence IDs from the project artifacts. A defeated answer requires a direct evidence reference. A mitigated answer records the concrete mitigation.
+| Rule | Scheme | Applies when |
+| --- | --- | --- |
+| S1 | `tactic` | Always |
+| S2 | `cause_to_effect` | Always |
+| S3 | `expert_opinion` | The argument's backing cites an `HEU` record |
+| S4 | `analogy` | The backing cites an `EXP` record or a retained historical ADR fragment |
+| S5 | `compensation` | The alternative has a recorded trade-off |
+
+During `kataliarc walton evaluate`, Walton runs the selection command, copies the selected schemes, and answers every listed question in order in `evaluation.json`. Cite exact evidence IDs from the project artifacts. A defeated answer requires a direct evidence reference. A mitigated answer records the concrete mitigation.
 
 `kataliarc walton decide` computes the worst value first across each argument's answers, then across arguments in each scenario, then across scenarios in each alternative. A scenario without an applicable argument is uncertain.
 
@@ -231,7 +241,7 @@ The comparison lists the scenario values of the remaining alternatives. A compar
 
 For an existing installation, run `kataliarc update` to install the schemes and refresh the evaluation contract. Re-run `kataliarc walton evaluate` for earlier assessments. Historical ADRs remain available with their original versions.
 
-The [combination example](examples/walton-combination.json) uses fictional evidence for a horizontal scaling and caching design. Copy its `context`, `utility_tree`, `tactics`, and `evaluation` objects to their corresponding JSON files in an initialized project and run `kataliarc walton decide`.
+The combination example uses fictional evidence for a horizontal scaling and caching design. Copy its `context`, `utility_tree`, `tactics`, and `evaluation` objects to their corresponding JSON files in an initialized project. Run `kataliarc walton questions` to inspect the selection and `kataliarc walton decide` to calculate the outcomes. [Combination example](examples/walton-combination.json)
 
 ### Toulmin design
 

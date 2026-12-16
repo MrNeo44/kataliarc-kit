@@ -48,14 +48,23 @@ def prepare_analysis(root: Path):
         {"id": "ALT-02", "description": "Single service", "tactic_ids": ["T-01"]},
     ]
     (root / "tactics.json").write_text(json.dumps(tactics), encoding="utf-8")
+
     def assessment(alternative_id):
+        supported = {
+            "result": "SATISFIED",
+            "answer": "The recovery trace supports the claim.",
+            "evidence_refs": [{"kind": "DIRECTA", "reference": "EV-RECOVERY"}],
+        }
         return {
             "alternative_id": alternative_id, "scenario_id": "QA-01",
             "argument_assessments": [{
-                "argument_ref": "ARG-01", "scheme": "tactic", "answers": [
-                    {"cq_id": "CQ1", "result": "SATISFIED", "answer": "The recovery trace supports the claim.",
-                     "evidence_refs": [{"kind": "DIRECTA", "reference": "EV-RECOVERY"}]},
-                    {"cq_id": "CQ2", "result": "OPEN", "answer": "Further failover testing is needed.", "evidence_refs": []},
+                "argument_ref": "ARG-01", "schemes": ["tactic", "cause_to_effect"], "answers": [
+                    {"scheme": "tactic", "cq_id": "CQ1", **supported},
+                    {"scheme": "tactic", "cq_id": "CQ2", "result": "OPEN",
+                     "answer": "Further failover testing is needed.", "evidence_refs": []},
+                    {"scheme": "cause_to_effect", "cq_id": "CQ1", **supported},
+                    {"scheme": "cause_to_effect", "cq_id": "CQ2", **supported},
+                    {"scheme": "cause_to_effect", "cq_id": "CQ3", **supported},
                 ],
             }],
         }
@@ -84,9 +93,10 @@ def test_walton_decide_persists_scheme_answers_and_open_cqs(tmp_path, monkeypatc
     assert sections["toulmin_arguments"][0]["claim"] == "Use health checks"
     first = sections["alternative_results"][0]
     assert (first["value"], first["action"], first["rule"]) == ("INCIERTO", "POSPONER", "R2")
-    assert first["scenario_assessments"][0]["argument_assessments"][0]["scheme"] == "tactic"
+    assert first["scenario_assessments"][0]["argument_assessments"][0]["schemes"] == ["tactic", "cause_to_effect"]
     assert first["open_cqs"][0]["answer"] == "Further failover testing is needed."
     assert first["open_cqs"][0]["argument_ref"] == "ARG-01"
+    assert first["open_cqs"][0]["scheme"] == "tactic"
     assert "evaluation_iterations" not in sections
     assert "recommendation" not in sections["comparison"]
     assert sections["alternatives_considered"]["discarded"] == []
@@ -335,6 +345,7 @@ def test_walton_instructions_trace_critical_question_evidence():
     skill = Path(__file__).parents[1] / "src/kataliarc/templates/skills/walton/SKILL.md"
     text = skill.read_text(encoding="utf-8")
     assert "walton-schemes.json" in text
+    assert "walton-questions.json" in text
     assert "policy-matches.json" in text
     assert "Historical ADRs are contextual evidence" in text
     assert "qualify its applicability to the current design" in text

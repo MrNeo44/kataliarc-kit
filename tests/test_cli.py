@@ -532,7 +532,7 @@ def test_cli_init_flag_and_commands_help(tmp_path):
     assert init.returncode == 0
     help_result = subprocess.run([sys.executable, "-m", "kataliarc.cli", "--help"], capture_output=True, text=True, env=env)
     assert help_result.returncode == 0
-    for command in ("init", "pohl elicit", "toulmin design", "walton decide"):
+    for command in ("init", "pohl elicit", "toulmin design", "walton questions", "walton decide"):
         assert command in help_result.stdout
     for command in ("validate", "status", "decide", "doctor", "update"):
         topic = subprocess.run([sys.executable, "-m", "kataliarc.cli", "help", command], capture_output=True, text=True, env=env)
@@ -667,9 +667,18 @@ def test_cli_all_workflow_commands_and_noninteractive_guard(tmp_path):
     for command in ("validate", "status"):
         result = subprocess.run([sys.executable, "-m", "kataliarc.cli", command], cwd=tmp_path, capture_output=True, text=True, env=env)
         assert result.returncode == 0, f"{command}: {result.stderr}"
-    for role, action in (("pohl", "elicit"), ("pohl", "prioritize"), ("toulmin", "design"), ("walton", "evaluate"), ("walton", "decide")):
+    for role, action in (
+        ("pohl", "elicit"), ("pohl", "prioritize"), ("toulmin", "design"),
+        ("walton", "questions"), ("walton", "evaluate"), ("walton", "decide"),
+    ):
         result = subprocess.run([sys.executable, "-m", "kataliarc.cli", role, action, "--help"], cwd=tmp_path, capture_output=True, text=True, env=env)
         assert result.returncode == 0, f"{role} {action}: {result.stderr}"
+    questions = subprocess.run(
+        [sys.executable, "-m", "kataliarc.cli", "walton", "questions"],
+        cwd=tmp_path, capture_output=True, text=True, env=env,
+    )
+    assert questions.returncode == 0, questions.stderr
+    assert json.loads((tmp_path / ".kataliarc/walton-questions.json").read_text())["arguments"] == []
     assert subprocess.run([sys.executable, "-m", "kataliarc.cli", "kazman", "evaluate"], cwd=tmp_path, capture_output=True, text=True, env=env).returncode == 2
     for retired_alias in ("elicit", "prioritize", "design", "evaluate", "review"):
         result = subprocess.run([sys.executable, "-m", "kataliarc.cli", retired_alias], cwd=tmp_path, capture_output=True, text=True, env=env)

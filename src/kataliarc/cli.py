@@ -45,7 +45,7 @@ from .adr import (
     update_indexing,
     validate_record as validate_adr_record,
 )
-from .evaluation import SCHEMES_VERSION, finalize_evaluation, load_schemes, validate_evaluation
+from .evaluation import SCHEMES_VERSION, build_walton_questions, finalize_evaluation, load_schemes, validate_evaluation
 import hashlib
 
 ROOT = Path.cwd()
@@ -263,7 +263,7 @@ def init(agent: str, project: Optional[Path] = None, *, overwrite: bool = False,
         print("Todo está OK.")
     print(f"Inicialización lista ({len(created)} archivos nuevos o actualizados). Proyecto: {DATA}")
     print("Validación de instalación correcta: rutas y configuración comprobadas.")
-    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|assemble, walton evaluate|decide, decide --help, validate, status")
+    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|assemble, walton questions|evaluate|decide, decide --help, validate, status")
     print(f"Comienza con: kataliarc pohl elicit (proveedor seleccionado: {adapter.label})")
     if show_progress:
         input("Presiona Enter para continuar...")
@@ -488,10 +488,12 @@ PROMPTS = {
     ),
     "evaluate": (
         "Evalúa los argumentos de Toulmin de cada alternativa y escenario no bloqueado. "
-        "Para cada argumento aplicable de tactics.json, elige un esquema de .kataliarc/metamodel/walton-schemes.json según su respaldo. "
-        "Responde todas sus preguntas críticas en evaluation.json con cq_id, answer, evidence_refs y result "
-        "(SATISFIED, DEFEATED, OPEN o MITIGATED). Usa evidencia directa registrada para DEFEATED y una mitigación concreta para MITIGATED. "
-        "Usa los trade-offs registrados de T3 al analizar argumentos de compensación. "
+        "Ejecuta kataliarc walton questions y lee .kataliarc/walton-questions.json. "
+        "Copia schemes_version y los schemes de cada argument_ref en la alternativa y el escenario correspondientes. "
+        "Responde todas las preguntas críticas en el orden del listado, sin agregar, quitar ni reordenar preguntas. "
+        "En evaluation.json registra scheme, cq_id, answer, evidence_refs y result "
+        "(SATISFIED, DEFEATED, OPEN o MITIGATED). Cita evidencia DIRECTA para DEFEATED y registra la mitigación en mitigation para MITIGATED. "
+        "Usa los trade-offs de T3 para responder las preguntas de compensación. "
         "Escribe solo las evaluaciones de argumentos y las respuestas. El comando walton decide calcula los resultados."
     ),
 }
@@ -511,17 +513,19 @@ PROMPTS_EN = {
     ),
     "evaluate": (
         "Evaluate Toulmin's arguments for each alternative and non-blocked scenario. "
-        "For each applicable argument in tactics.json, choose one scheme from .kataliarc/metamodel/walton-schemes.json based on its backing. "
-        "Answer every critical question in evaluation.json with cq_id, answer, evidence_refs, and result "
-        "(SATISFIED, DEFEATED, OPEN, or MITIGATED). Cite recorded direct evidence for DEFEATED and give a concrete mitigation for MITIGATED. "
-        "Use the recorded T3 trade-offs when evaluating compensation arguments. "
+        "Run kataliarc walton questions and read .kataliarc/walton-questions.json. "
+        "Copy schemes_version and the schemes for each argument_ref in the corresponding alternative and scenario. "
+        "Answer every listed critical question in order. Do not add, remove, or reorder questions. "
+        "In evaluation.json record scheme, cq_id, answer, evidence_refs, and result "
+        "(SATISFIED, DEFEATED, OPEN, or MITIGATED). Cite DIRECTA evidence for DEFEATED and fill in mitigation for MITIGATED. "
+        "Use the recorded T3 trade-offs when answering compensation questions. "
         "Write the argument assessments and answers. The walton decide command calculates the outcomes."
     ),
 }
 ROLE_ACTIONS = {
     "pohl": ("elicit", "prioritize"),
     "toulmin": ("design", "match", "assemble"),
-    "walton": ("evaluate", "decide"),
+    "walton": ("questions", "evaluate", "decide"),
 }
 
 
@@ -557,6 +561,24 @@ def _write_managed_section(path: Path, name: str, lines: list[str], default_cont
     else:
         return
     path.write_text(content, encoding="utf-8")
+
+
+def walton_questions() -> int:
+    path = DATA / "walton-questions.json"
+    try:
+        context = load_json(DATA / "context.json")
+        source_errors = _context_source_errors(context)
+        if source_errors:
+            raise ValueError("\n".join(source_errors))
+        tactics = load_json(DATA / "tactics.json")
+        selection = build_walton_questions(context, tactics, artifacts_dir=DATA)
+        _save_json(path, selection)
+    except (OSError, ValueError) as exc:
+        print(f"Could not select Walton's critical questions: {exc}", file=sys.stderr)
+        return 1
+    count = sum(len(argument["questions"]) for argument in selection["arguments"])
+    print(f"Selected {count} critical questions. Wrote {path}.")
+    return 0
 
 
 def walton_decide() -> int:
@@ -669,6 +691,8 @@ def run_stage(
     if not DATA.exists():
         print("No existe .kataliarc/. Ejecuta kataliarc init --agent codex.", file=sys.stderr)
         return 2
+    if stage == "questions":
+        return walton_questions()
     if stage == "decide":
         return walton_decide()
     if with_agent:
@@ -1085,6 +1109,7 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
 
 _TOULMIN_MATCH_HELP = "Busca tácticas cuyo mecanismo satisface cada política"
 _TOULMIN_ASSEMBLE_HELP = "Ensambla las combinaciones de tácticas por política"
+_WALTON_QUESTIONS_HELP = "Selecciona las preguntas críticas de cada argumento con las reglas S1–S5"
 
 
 def build_public_help_parser() -> argparse.ArgumentParser:
@@ -1102,6 +1127,7 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("toulmin design", "Propone tácticas y alternativas"),
         ("toulmin match", _TOULMIN_MATCH_HELP),
         ("toulmin assemble", _TOULMIN_ASSEMBLE_HELP),
+        ("walton questions", _WALTON_QUESTIONS_HELP),
         ("walton evaluate", "Responde las preguntas críticas de los argumentos"),
         ("walton decide", "Calcula valores, reglas y acciones, compara alternativas y registra el ADR"),
     )
@@ -1166,6 +1192,8 @@ def build_parser() -> argparse.ArgumentParser:
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_MATCH_HELP, description=_TOULMIN_MATCH_HELP)
             elif action == "assemble":
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_ASSEMBLE_HELP, description=_TOULMIN_ASSEMBLE_HELP)
+            elif action == "questions":
+                action_parser = role_actions.add_parser(action, help=_WALTON_QUESTIONS_HELP, description=_WALTON_QUESTIONS_HELP)
             elif action == "decide":
                 action_parser = role_actions.add_parser(action, help="Calcula las acciones, compara las alternativas y registra el ADR")
             else:

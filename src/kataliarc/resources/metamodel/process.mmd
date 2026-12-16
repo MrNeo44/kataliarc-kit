@@ -32,9 +32,9 @@ flowchart TB
   end
 
   subgraph WaltonEvaluation[Walton — evaluate arguments]
-    K1[Classify each applicable Toulmin argument by scheme]
-    K1 --> K2[Answer the critical questions with recorded evidence]
-    K2 --> K3[Calculate worst values, R1–R4 actions, and scenario comparison]
+    K1["Select critical questions per argument (rules S1–S5) — Kit"]
+    K1 --> K2["Answer the critical questions with evidence — Walton"]
+    K2 --> K3["Calculate worst values, R1–R4 actions, and scenario comparison — Kit"]
   end
   K3 --> K7[Persist ADR proposal as PROPOSED]
   K7 --> U1

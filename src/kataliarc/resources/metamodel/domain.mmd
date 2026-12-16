@@ -248,10 +248,11 @@ classDiagram
   }
   class ArgumentAssessment {
     +string argument_ref
-    +string scheme
+    +string[] schemes
     +CriticalQuestionAnswer[] answers
   }
   class CriticalQuestionAnswer {
+    +string scheme
     +string cq_id
     +object answer
     +string result
@@ -260,6 +261,8 @@ classDiagram
   }
   class ArgumentationScheme {
     +string id
+    +string rule_id
+    +string when
     +object source
     +string[] premises
     +string conclusion
@@ -402,7 +405,7 @@ classDiagram
 
   ScenarioAssessment --> ArgumentAssessment : contains
   ArgumentAssessment --> ArchitecturalArgument : evaluates
-  ArgumentAssessment --> ArgumentationScheme : uses one scheme
+  ArgumentAssessment "0..*" --> "1..*" ArgumentationScheme : applies schemes
   ArgumentAssessment --> CriticalQuestionAnswer : records answers
   ScenarioAssessment --> AlternativeEvaluationResult : consolidated by worst value
   ADRContent --> AlternativeEvaluationResult : preserves rule and action
