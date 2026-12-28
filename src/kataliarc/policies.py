@@ -269,7 +269,8 @@ def _alternative_coverage_errors(
         if set(alternative.get("uncovered_scenario_ids", [])) != uncovered:
             errors.append(f"tactics.json: {alternative_id} must record exactly its uncovered scenarios in uncovered_scenario_ids")
         recorded_losses = {
-            scenario_id for tradeoff in alternative.get("tradeoffs", []) for scenario_id in tradeoff["negative_effects"]
+            scenario_id for tradeoff in alternative.get("tradeoffs", []) if tradeoff["origin"] == "priority_conflict"
+            for scenario_id in tradeoff["negative_effects"]
             if scenario_id in tradeoff["affected_scenario_ids"]
         }
         if uncovered - recorded_losses:
@@ -356,6 +357,7 @@ def validate_policy_coverage(
 
     policies_by_tactic: dict[str, set[str]] = {}
     evidence_only_tactics = set()
+    known_scenarios = {scenario["id"] for scenario in scenarios} if scenarios is not None else None
     for tactic in tactics.get("tactics", []):
         tactic_id = tactic.get("id")
         if not isinstance(tactic_id, str) or not tactic_id.strip():
@@ -363,6 +365,11 @@ def validate_policy_coverage(
             continue
         if tactic_id in policies_by_tactic:
             errors.append(f"tactics.json: duplicate tactic ID {tactic_id}")
+        if known_scenarios is not None:
+            errors.extend(
+                f"tactics.json: {tactic_id} harms unknown scenario {scenario_id}"
+                for scenario_id in sorted({harm["scenario_id"] for harm in tactic.get("harms", [])} - known_scenarios)
+            )
         policies_by_tactic[tactic_id] = set()
         origin = tactic.get("candidate_origin")
         if origin is None:
@@ -413,6 +420,10 @@ def validate_policy_coverage(
         errors.extend(_alternative_coverage_errors(alternative, covered, retained_obstacle_scenarios, mandatory, assembled=assembled))
         represented.update(members)
         for tradeoff in alternative.get("tradeoffs", []):
+            if tradeoff["origin"] == "tradeoff_point":
+                if tradeoff["favored_tactic_id"] not in members:
+                    errors.append(f"tactics.json: {alternative_id} cites a trade-off point for a nonmember tactic")
+                continue
             removed = tradeoff["removed_tactic_id"]
             if removed in members or not policies_by_tactic.get(removed):
                 errors.append(f"tactics.json: {alternative_id} has an invalid removed tactic {removed} in a trade-off")

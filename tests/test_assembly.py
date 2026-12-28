@@ -59,6 +59,7 @@ def project(tmp_path, monkeypatch):
 
 
 def _assemble(root):
+    assert cli.toulmin_analyze() == 0
     assert cli.toulmin_assemble() == 0
     result = cli.load_json(root / "tactics.json")
     assert cli._validate_toulmin_policies(result) == []
@@ -67,6 +68,7 @@ def _assemble(root):
 
 def test_assemble_cli_builds_the_cartesian_product_in_reproducible_order(project, monkeypatch):
     root = project([("T-B", "T-A"), ("T-D", "T-C")])
+    assert cli.toulmin_analyze() == 0
     monkeypatch.setattr(sys, "argv", ["kataliarc", "toulmin", "assemble"])
     with pytest.raises(SystemExit) as result:
         cli.main()
@@ -89,6 +91,55 @@ def test_policy_assignments_distinguish_eligibility_from_the_tactic_used(project
     assert len(output["alternatives"]) == 4
     both = next(item for item in output["alternatives"] if item["tactic_ids"] == ["T-A", "T-B"])
     assert both["policy_assignments"] == {"POL-01": "T-B", "POL-02": "T-A"}
+
+
+def test_analyze_cli_marks_only_unique_obstacle_coverage_and_cross_scenario_harms(project, monkeypatch):
+    root = project([("T-A",), ("T-B", "T-C")])
+    tactics_path = root / "tactics.json"
+    tactics = cli.load_json(tactics_path)
+    tactics["tactics"][0]["harms"] = [{"scenario_id": "QS-02", "reason": "Hypothetical queue contention."}]
+    _write(tactics_path, tactics)
+    before = tactics_path.read_bytes()
+
+    monkeypatch.setattr(sys, "argv", ["kataliarc", "toulmin", "analyze"])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+
+    report = cli.load_json(root / "tradeoff-analysis.json")
+    assert report["sensitivity_points"] == [
+        {"id": "SP-01", "tactic_id": "T-A", "scenario_id": "QS-01", "obstacle_ids": ["OBS-01"]},
+    ]
+    assert report["tradeoff_points"] == [{
+        "id": "TP-01", "tactic_id": "T-A", "favored_scenario_ids": ["QS-01"],
+        "harmed_scenario_ids": ["QS-02"], "reasons": ["Hypothetical queue contention."],
+    }]
+    assert tactics_path.read_bytes() == before
+    assert cli.toulmin_assemble() == 0
+    assert cli.load_json(root / "tradeoff-analysis.json") == report
+
+
+@pytest.mark.parametrize("changed_file", ["tactics.json", "policies.json"])
+def test_assembly_requires_refreshing_stale_analysis(project, capsys, changed_file):
+    root = project([("T-A",), ("T-B",)])
+    assert cli.toulmin_analyze() == 0
+    analysis_path = root / "tradeoff-analysis.json"
+    previous_report = analysis_path.read_bytes()
+    changed = cli.load_json(root / changed_file)
+    if changed_file == "tactics.json":
+        changed["tactics"][0]["harms"] = [{"scenario_id": "QS-02", "reason": "Hypothetical queue contention."}]
+    else:
+        changed["countermeasures"][0]["description"] = "Hypothetical revised countermeasure."
+    _write(root / changed_file, changed)
+    tactics_path = root / "tactics.json"
+    previous_tactics = tactics_path.read_bytes()
+
+    assert cli.toulmin_assemble() == 2
+    assert "tradeoff-analysis.json is stale. Run kataliarc toulmin analyze" in capsys.readouterr().err
+    assert tactics_path.read_bytes() == previous_tactics
+    assert analysis_path.read_bytes() == previous_report
+    assert len(_assemble(root)["alternatives"]) == 1
+    assert analysis_path.read_bytes() != previous_report
 
 
 def test_mitigated_clash_keeps_both_tactics(project):
@@ -121,6 +172,20 @@ def test_equal_or_unknown_nonmandatory_priorities_produce_both_variants(project,
     alternatives = _assemble(root)["alternatives"]
     assert [item["tactic_ids"] for item in alternatives] == [["T-A"], ["T-B"]]
     assert [item["uncovered_scenario_ids"] for item in alternatives] == [["QS-02"], ["QS-01"]]
+
+
+def test_assembly_resolves_conflicts_by_priority_regardless_of_difficulty(project):
+    root = project([("T-A",), ("T-B",)], priorities=("A", "B"), interactions=[_interaction("T-A", "T-B")])
+    original = _assemble(root)
+    assert original["alternatives"][0]["tactic_ids"] == ["T-A"]
+    context_path = root / "context.json"
+    context = cli.load_json(context_path)
+    context["quality_scenarios"][0]["difficulty"] = "B"
+    context["quality_scenarios"][1]["difficulty"] = "A"
+    _write(context_path, context)
+
+    assert cli.toulmin_assemble() == 0
+    assert cli.load_json(root / "tactics.json") == original
 
 
 def test_mandatory_conflict_is_recorded_and_warns_the_architect(project, capsys):
@@ -209,6 +274,90 @@ def test_size_warning_keeps_every_alternative(project, capsys):
     assert len(_assemble(root)["alternatives"]) == 4
     warning = capsys.readouterr().err
     assert "4 alternatives" in warning and "architect should review" in warning
+
+
+def test_assembly_requires_analysis_even_when_there_are_no_harms(project, capsys):
+    root = project([("T-A",)])
+    before = (root / "tactics.json").read_bytes()
+    assert cli.toulmin_assemble() == 2
+    assert "tradeoff-analysis.json is missing. Run kataliarc toulmin analyze" in capsys.readouterr().err
+    assert (root / "tactics.json").read_bytes() == before
+    assert not (root / "tradeoff-analysis.json").exists()
+
+
+def test_only_alternatives_with_the_point_trigger_walton_compensation(project):
+    root = project([("T-A", "T-B"), ("T-C",)], priorities=("A", "B"))
+    path = root / "tactics.json"
+    tactics = cli.load_json(path)
+    tactics["tactics"][0]["harms"] = [{"scenario_id": "QS-02", "reason": "More contention."}]
+    tactics["scenario_arguments"] = [{"id": "ARG-01", "tactic_id": "T-C", "scenario_id": "QS-02"}]
+    _write(path, tactics)
+    result = _assemble(root)
+    affected, unaffected = result["alternatives"]
+    [tradeoff] = affected["tradeoffs"]
+    assert tradeoff == {
+        "id": "ALT-01-TO-01", "origin": "tradeoff_point", "tradeoff_point_id": "TP-01",
+        "favored_tactic_id": "T-A", "description": "More contention.",
+        "positive_effects": ["QS-01"], "negative_effects": ["QS-02"],
+        "affected_scenario_ids": ["QS-01", "QS-02"],
+    }
+    assert unaffected["tradeoffs"] == []
+    (root / "metamodel").mkdir()
+    _write(root / "metamodel" / "walton-schemes.json", cli.load_schemes())
+    assert cli.walton_questions() == 0
+    questions = cli.load_json(root / "walton-questions.json")
+    left, right = questions["arguments"]
+    assert left["schemes"] == ["tactic", "cause_to_effect", "compensation"]
+    assert right["schemes"] == ["tactic", "cause_to_effect"]
+
+
+def test_harm_to_the_only_covered_scenario_does_not_create_a_tradeoff(project):
+    root = project([("T-A",)])
+    path = root / "tactics.json"
+    tactics = cli.load_json(path)
+    tactics["tactics"][0]["harms"] = [{"scenario_id": "QS-01", "reason": "Within the same scenario."}]
+    _write(path, tactics)
+    [alternative] = _assemble(root)["alternatives"]
+    assert alternative["tradeoffs"] == []
+    assert cli.load_json(root / "tradeoff-analysis.json")["tradeoff_points"] == []
+
+
+def test_analysis_rejects_harms_without_a_known_scenario_or_reason(project, capsys):
+    root = project([("T-A",)])
+    path = root / "tactics.json"
+    tactics = cli.load_json(path)
+    for harm in ({"scenario_id": "QS-01"}, {"scenario_id": "QS-99", "reason": "Unknown scenario."}):
+        tactics["tactics"][0]["harms"] = [harm]
+        _write(path, tactics)
+        assert cli.toulmin_analyze() == 2
+        assert "tactics.json" in capsys.readouterr().err
+        assert not (root / "tradeoff-analysis.json").exists()
+
+
+def test_assembly_checks_the_marked_points_even_if_the_hashes_are_intact(project, capsys):
+    root = project([("T-A",), ("T-B",)])
+    assert cli.toulmin_analyze() == 0
+    path = root / "tradeoff-analysis.json"
+    report = cli.load_json(path)
+    report["sensitivity_points"].pop()
+    _write(path, report)
+    assert cli.toulmin_assemble() == 2
+    assert "tradeoff-analysis.json is stale" in capsys.readouterr().err
+    assert cli.load_json(root / "tactics.json")["alternatives"] == []
+
+
+def test_tradeoff_point_is_omitted_when_priority_conflict_removes_its_tactic(project):
+    root = project([("T-A",), ("T-B",), ("T-C",)], priorities=("M", "A", "B"),
+                   interactions=[_interaction("T-A", "T-B")])
+    path = root / "tactics.json"
+    tactics = cli.load_json(path)
+    tactics["tactics"][0]["harms"] = [{"scenario_id": "QS-03", "reason": "More contention."}]
+    _write(path, tactics)
+    [alternative] = _assemble(root)["alternatives"]
+    assert alternative["tactic_ids"] == ["T-B", "T-C"]
+    [tradeoff] = alternative["tradeoffs"]
+    assert tradeoff["origin"] == "priority_conflict"
+    assert tradeoff["removed_tactic_id"] == "T-A"
 
 
 def test_architect_difficulty_does_not_break_a_priority_tie(project):

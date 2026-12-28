@@ -339,6 +339,7 @@ def test_hypothetical_enrollment_matches_and_assembles_through_countermeasures(t
         ],
     })
 
+    assert cli.toulmin_analyze() == 0
     assert cli.toulmin_assemble() == 0
     [alternative] = cli.load_json(artifacts / "tactics.json")["alternatives"]
     assert alternative["policy_assignments"] == {"POL-01": "T-01", "POL-02": "T-02", "POL-03": "T-03"}

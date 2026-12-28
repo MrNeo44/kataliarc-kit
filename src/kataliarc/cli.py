@@ -33,6 +33,7 @@ from .toulmin import (
     collect_scenarios,
     write_managed_json,
 )
+from .tradeoff_analysis import analyze_tradeoffs
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
     approval_history as get_approval_history,
@@ -264,7 +265,7 @@ def init(agent: str, project: Optional[Path] = None, *, overwrite: bool = False,
         print("Todo está OK.")
     print(f"Inicialización lista ({len(created)} archivos nuevos o actualizados). Proyecto: {DATA}")
     print("Validación de instalación correcta: rutas y configuración comprobadas.")
-    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|assemble, walton questions|evaluate|decide, decide --help, validate, status")
+    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|analyze|assemble, walton questions|evaluate|decide, decide --help, validate, status")
     print(f"Comienza con: kataliarc pohl elicit (proveedor seleccionado: {adapter.label})")
     if show_progress:
         input("Presiona Enter para continuar...")
@@ -501,7 +502,8 @@ PROMPTS = {
     "design": (
         "Lista los escenarios con scenario_readiness blocked y sus IDs de origen en blocked_by. "
         "Exclúyelos del diseño de tácticas y alternativas. Para los demás escenarios, propone tácticas, argumentos Toulmin, "
-        "interacciones. Ejecuta kataliarc toulmin assemble con las tácticas retenidas y documenta las alternativas generadas. "
+        "interacciones y los daños de cada táctica en harms. Ejecuta kataliarc toulmin analyze y luego kataliarc toulmin assemble. "
+        "Documenta las alternativas generadas. "
         "Distingue hipótesis de evidencia y mantén provisional el diseño basado en supuestos."
     ),
     "evaluate": (
@@ -526,7 +528,8 @@ PROMPTS_EN = {
     "design": (
         "List every scenario with scenario_readiness blocked and its blocked_by source IDs. Exclude blocked scenarios from tactic and "
         "alternative design. For the remaining scenarios, propose tactics, Toulmin arguments, and interactions. "
-        "Run kataliarc toulmin assemble with the retained tactics and document the generated alternatives. "
+        "Record harms for each retained tactic. Run kataliarc toulmin analyze and then kataliarc toulmin assemble. "
+        "Document the generated alternatives. "
         "Distinguish hypotheses from evidence and keep design based on assumptions provisional."
     ),
     "evaluate": (
@@ -542,7 +545,7 @@ PROMPTS_EN = {
 }
 ROLE_ACTIONS = {
     "pohl": ("elicit", "prioritize"),
-    "toulmin": ("design", "match", "assemble"),
+    "toulmin": ("design", "match", "analyze", "assemble"),
     "walton": ("questions", "evaluate", "decide"),
 }
 
@@ -873,28 +876,64 @@ def toulmin_match(*, rag_enabled: bool = True) -> int:
     return 0
 
 
+def _read_tactics_for_assembly(path: Path, hypotheses: dict, report: dict, scenarios: list[dict]) -> tuple[dict, dict]:
+    tactics = load_json(path)
+    if not isinstance(tactics, dict) or not isinstance(tactics.get("tactics"), list):
+        raise ValueError("tactics.json: expected an object with a tactics array")
+    inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_alternatives")}
+    errors = validate_policy_coverage(inputs, hypotheses, report, scenarios=scenarios)
+    if errors:
+        raise ValueError("\n".join(errors))
+    return tactics, inputs
+
+
+def _verify_analysis_inputs(tactics: dict, hypotheses: dict) -> None:
+    if load_json(DATA / "tactics.json") != tactics or load_policies(policies_path(DATA)) != hypotheses:
+        raise ValueError("tactics.json or policies.json changed during processing. Run kataliarc toulmin analyze again.")
+
+
+def toulmin_analyze() -> int:
+    path = DATA / "tradeoff-analysis.json"
+    try:
+        _, hypotheses, scenarios, report = _load_policy_inputs(policies_path(DATA))
+        tactics, inputs = _read_tactics_for_assembly(DATA / "tactics.json", hypotheses, report, scenarios)
+        analysis = analyze_tradeoffs(inputs, hypotheses)
+        _verify_analysis_inputs(tactics, hypotheses)
+        _save_json(path, analysis)
+    except (OSError, ValueError) as exc:
+        print(f"Could not analyze Toulmin trade-offs: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"Marked {len(analysis['sensitivity_points'])} sensitivity points and "
+        f"{len(analysis['tradeoff_points'])} trade-off points. Saved {path}."
+    )
+    return 0
+
+
 def toulmin_assemble() -> int:
     path = DATA / "tactics.json"
+    analysis_path = DATA / "tradeoff-analysis.json"
+    stale_analysis = "tradeoff-analysis.json is stale. Run kataliarc toulmin analyze before assembling."
     try:
         config, hypotheses, scenarios, report = _load_policy_inputs(policies_path(DATA))
         rag = config.get("rag", {})
         threshold = rag.get("alternatives_warning", DEFAULT_ALTERNATIVES_WARNING) if isinstance(rag, dict) else DEFAULT_ALTERNATIVES_WARNING
         if type(threshold) is not int or threshold < 0:
             raise ValueError("rag.alternatives_warning must be a nonnegative integer")
-        tactics = load_json(path)
-        if not isinstance(tactics, dict) or not isinstance(tactics.get("tactics"), list):
-            raise ValueError("tactics.json: expected an object with a tactics array")
-        inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_alternatives")}
-        errors = validate_policy_coverage(inputs, hypotheses, report)
-        if errors:
-            raise ValueError("\n".join(errors))
-        alternatives, discarded = assemble_alternatives(inputs, hypotheses, scenarios)
+        tactics, inputs = _read_tactics_for_assembly(path, hypotheses, report, scenarios)
+        analysis = analyze_tradeoffs(inputs, hypotheses)
+        if not analysis_path.is_file():
+            raise ValueError("tradeoff-analysis.json is missing. Run kataliarc toulmin analyze before assembling.")
+        if load_json(analysis_path) != analysis:
+            raise ValueError(stale_analysis)
+        alternatives, discarded = assemble_alternatives(inputs, hypotheses, scenarios, analysis)
         output = {**inputs, "alternatives": alternatives, "discarded_alternatives": discarded}
         errors = validate_policy_coverage(output, hypotheses, report, scenarios=scenarios)
         if errors:
             raise ValueError("\n".join(errors))
-        if load_json(path) != tactics:
-            raise ValueError("tactics.json changed during assembly. Run kataliarc toulmin assemble again.")
+        _verify_analysis_inputs(tactics, hypotheses)
+        if load_json(analysis_path) != analysis:
+            raise ValueError(stale_analysis)
         _save_json(path, output)
     except (OSError, ValueError) as exc:
         print(f"Could not assemble Toulmin alternatives: {exc}", file=sys.stderr)
@@ -1132,6 +1171,7 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
 
 
 _TOULMIN_MATCH_HELP = "Busca tácticas cuyo mecanismo satisface cada política"
+_TOULMIN_ANALYZE_HELP = "Marca los puntos de sensibilidad y trade-off de las tácticas retenidas"
 _TOULMIN_ASSEMBLE_HELP = "Ensambla las combinaciones de tácticas por política"
 _WALTON_QUESTIONS_HELP = "Selecciona las preguntas críticas de cada argumento con las reglas S1–S5"
 
@@ -1150,6 +1190,7 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("pohl prioritize", "Organiza prioridades confirmadas"),
         ("toulmin design", "Propone tácticas y alternativas"),
         ("toulmin match", _TOULMIN_MATCH_HELP),
+        ("toulmin analyze", _TOULMIN_ANALYZE_HELP),
         ("toulmin assemble", _TOULMIN_ASSEMBLE_HELP),
         ("walton questions", _WALTON_QUESTIONS_HELP),
         ("walton evaluate", "Responde las preguntas críticas de los argumentos"),
@@ -1214,6 +1255,8 @@ def build_parser() -> argparse.ArgumentParser:
         for action in actions:
             if action == "match":
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_MATCH_HELP, description=_TOULMIN_MATCH_HELP)
+            elif action == "analyze":
+                action_parser = role_actions.add_parser(action, help=_TOULMIN_ANALYZE_HELP, description=_TOULMIN_ANALYZE_HELP)
             elif action == "assemble":
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_ASSEMBLE_HELP, description=_TOULMIN_ASSEMBLE_HELP)
             elif action == "questions":
@@ -1273,6 +1316,8 @@ def main() -> None:
             stage = args.role_action
             if stage == "match":
                 result = toulmin_match(rag_enabled=not args.no_rag)
+            elif stage == "analyze":
+                result = toulmin_analyze()
             elif stage == "assemble":
                 result = toulmin_assemble()
             else:
