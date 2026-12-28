@@ -129,6 +129,7 @@ def collect_scenarios(artifacts_dir: Path) -> tuple[list[dict], list[dict], list
             **item,
             "id": scenario_id,
             "quality_attribute": attr,
+            "difficulty": item.get("difficulty", "pendiente"),
             "origin": "context.json",
             "origins": ["context.json"] + (["utility-tree.json"] if scenario_id in references else []),
             "scenario_record_status": "recorded_in_local_artifact",
@@ -465,7 +466,9 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             "b. State only relevant knowledge recalled from model training. Record each contribution as an ExpertHeuristic (HEU-NN) "
             'under the scenario in .kataliarc/tactics.md with provenance "Model knowledge with no citable source" and '
             'evidence_status "inferencia/hipótesis". Do not restate catalog tactics or ADR content in this step.\n'
-            "c1. For each scenario, describe what could prevent its response measure from being met under the stated stimulus and "
+            "c1. Use the architect’s difficulty estimate only to guide T1 exploration. Explore difficult scenarios more deeply. "
+            "The client representative confirms priority. Only mandatory status and priority resolve conflicts. "
+            "For each scenario, describe what could prevent its response measure from being met under the stated stimulus and "
             "environment. Record 1 to policy_selection.obstacle_max_per_scenario obstacles (default 4). "
             "Write one obstacle per distinct cause without restating the scenario.\n"
             "c2. For each obstacle, write at least one countermeasure, up to policy_selection.countermeasure_max_per_obstacle (default 3). "
@@ -555,7 +558,9 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         "b. Expón solo conocimiento pertinente que recuerdes del entrenamiento del modelo. Registra cada aporte como un ExpertHeuristic (HEU-NN) "
         'bajo el escenario en .kataliarc/tactics.md con provenance "Model knowledge with no citable source" y '
         'evidence_status "inferencia/hipótesis". No repitas tácticas del catálogo ni contenido de los ADR en este paso.\n'
-        "c1. Para cada escenario, describe qué podría impedir alcanzar su medida de respuesta bajo el estímulo y el entorno indicados. "
+        "c1. La dificultad estimada por el arquitecto solo guía cuánto explorar en T1. Profundiza en los escenarios difíciles. "
+        "El representante del cliente confirma la prioridad. Solo el carácter obligatorio y la prioridad resuelven conflictos. "
+        "Para cada escenario, describe qué podría impedir alcanzar su medida de respuesta bajo el estímulo y el entorno indicados. "
         "Registra entre 1 y policy_selection.obstacle_max_per_scenario obstáculos (4 por defecto). "
         "Escribe un obstáculo por causa distinta sin repetir el escenario.\n"
         "c2. Por cada obstáculo, escribe al menos una contramedida, hasta policy_selection.countermeasure_max_per_obstacle (3 por defecto). "

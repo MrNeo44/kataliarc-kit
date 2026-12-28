@@ -743,3 +743,20 @@ def test_old_business_problem_field_requires_explicit_rename(tmp_path, monkeypat
     assert cli.run_stage("design", True) != 0
     assert "business_problems to business_needs" in capsys.readouterr().err
     assert "business_problems" in cli.load_json(path)
+
+
+def test_scenario_difficulty_is_optional_and_validated(tmp_path, monkeypatch, capsys):
+    from kataliarc.toulmin import collect_scenarios
+
+    root = _prepare_design_project(tmp_path, monkeypatch)
+    path = root / "context.json"
+    context = cli.load_json(path)
+    context["quality_scenarios"][1]["difficulty"] = "A"
+    path.write_text(json.dumps(context))
+    scenarios, _, _ = collect_scenarios(root)
+    assert [s["difficulty"] for s in scenarios] == ["pendiente", "A", "pendiente"]
+    assert cli._context_source_errors(context) == []
+    context["quality_scenarios"][0]["difficulty"] = "X"
+    path.write_text(json.dumps(context))
+    assert cli.run_stage("design", True) == 2
+    assert "difficulty" in capsys.readouterr().err

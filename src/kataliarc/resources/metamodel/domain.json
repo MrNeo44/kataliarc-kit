@@ -143,13 +143,14 @@
       }
     },
     "QualityScenario": {
-      "description": "A measurable scenario that makes a quality concern actionable.",
+      "description": "The client representative confirms priority. The architect estimates difficulty to guide T1 exploration.",
       "attributes": {
         "id": "string",
         "stimulus": "string",
         "environment": "string",
         "response": "string",
         "response_measure": "string or {metric, operator, value, unit}",
+        "difficulty": "A | M | B | pendiente",
         "priority": "priority or unknown",
         "acceptance_criteria": "string",
         "known_context": "string[]",

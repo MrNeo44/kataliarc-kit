@@ -19,6 +19,7 @@ class QualityScenario:
     missing_information: list[str] = field(default_factory=list)
     mandatory: bool = False
     source_refs: list[str] = field(default_factory=list)
+    difficulty: Priority = "pendiente"
 
 
 @dataclass

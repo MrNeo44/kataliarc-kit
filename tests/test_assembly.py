@@ -209,3 +209,14 @@ def test_size_warning_keeps_every_alternative(project, capsys):
     assert len(_assemble(root)["alternatives"]) == 4
     warning = capsys.readouterr().err
     assert "4 alternatives" in warning and "architect should review" in warning
+
+
+def test_architect_difficulty_does_not_break_a_priority_tie(project):
+    root = project([("T-A",), ("T-B",)], priorities=("M", "M"), interactions=[_interaction("T-A", "T-B")])
+    path = root / "context.json"
+    context = cli.load_json(path)
+    for values in (("A", "B"), ("B", "A")):
+        for scenario, difficulty in zip(context["quality_scenarios"], values):
+            scenario["difficulty"] = difficulty
+        _write(path, context)
+        assert [item["tactic_ids"] for item in _assemble(root)["alternatives"]] == [["T-A"], ["T-B"]]

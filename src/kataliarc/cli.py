@@ -294,7 +294,8 @@ def _context_source_errors(context: dict) -> list[str]:
             "quality_scenarios": {
                 "type": "array",
                 "items": {"properties": {
-                    "source_refs": properties["quality_scenarios"]["items"]["properties"]["source_refs"],
+                    key: properties["quality_scenarios"]["items"]["properties"][key]
+                    for key in ("source_refs", "difficulty")
                 }},
             },
         },
@@ -494,7 +495,7 @@ PROMPTS = {
         "Lee .kataliarc/context.md, .kataliarc/context.json y las fuentes relevantes suministradas para el proyecto. "
         "Resuelve con esas fuentes las dudas sobre requisitos que puedas aclarar y registra su procedencia en context.json. "
         "Formula una pregunta concreta para el usuario solo si la duda sigue abierta después de revisar las fuentes. "
-        "Registra las dudas pendientes y su impacto."
+        "Registra las dudas pendientes y su impacto. El arquitecto estima difficulty (A, M, B o pendiente)."
     ),
     "prioritize": "Actualiza la prioridad en context.json solo cuando el cliente la haya confirmado. Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente; si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. No copies descripciones, restricciones ni prioridades. No asignes prioridad A/M/B si no está confirmada.",
     "design": (
@@ -519,7 +520,7 @@ PROMPTS_EN = {
         "Read .kataliarc/context.md, .kataliarc/context.json, and the relevant sources supplied for the project. "
         "Use those sources to resolve requirement gaps wherever possible and cite their provenance in context.json. "
         "Prepare a targeted question for the user only when the gap remains unresolved after reviewing the sources. "
-        "Record open questions and their impact."
+        "Record open questions and their impact. The architect estimates difficulty (A, M, B or pendiente)."
     ),
     "prioritize": "Update scenario priorities in context.json only when the client has confirmed them. Build utility-tree.json as quality-attribute branches containing scenario_ids only; if the legacy format with copied scenarios exists, convert it while preserving IDs and ordering. Do not copy descriptions, constraints, or priorities. Do not assign A/M/B unless confirmed.",
     "design": (
