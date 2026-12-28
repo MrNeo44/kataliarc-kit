@@ -1444,6 +1444,22 @@ def test_obstacle_metamodel_and_skill_mirrors():
     }
 
 
+def test_process_diagram_routes_client_answers_and_continues_to_design():
+    diagram = (Path(cli.__file__).parent / "resources/metamodel/process.mmd").read_text(encoding="utf-8")
+    edges = re.findall(r"^\s*(\w+).*?-->\s*(\w+)", diagram, re.MULTILINE)
+    nodes = {node for edge in edges for node in edge}
+    # Include standalone declarations such as P1 and T1 even if an edge disappears.
+    nodes.update(re.findall(r"^\s*(\w+)[\[({]", diagram, re.MULTILINE))
+
+    assert "P5 -- Answered --> P9" in diagram
+    assert "P5 -- No answer --> P6" in diagram
+    assert sorted(target for source, target in edges if source == "P5") == ["P6", "P9"]
+    assert ("P12", "T1") in edges
+    assert not re.search(r"\b(?:Ready|Stop)\b", diagram)
+    assert len(nodes) == 31
+    assert len(edges) == 35
+
+
 def test_domain_files_have_the_same_entities_and_relationships():
     root = Path(cli.__file__).parent / "resources/metamodel"
     domain = json.loads((root / "domain.json").read_text())
