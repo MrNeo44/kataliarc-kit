@@ -36,6 +36,7 @@ from .toulmin import (
 from .tradeoff_analysis import analyze_tradeoffs
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
+    CHANGE_CAUSES,
     approval_history as get_approval_history,
     create_proposals,
     index_document_text,
@@ -43,6 +44,8 @@ from .adr import (
     load_adr,
     markdown_path as adr_markdown_path,
     metadata_for as adr_metadata,
+    pending_change_request,
+    repeated_change_cause,
     transition as transition_adr,
     update_indexing,
     validate_record as validate_adr_record,
@@ -735,6 +738,17 @@ def run_stage(
             language = "es"
         prompts = PROMPTS_EN if language == "en" else PROMPTS
         prompt = prompts[stage]
+        if stage == "elicit":
+            request = pending_change_request(DATA)
+            if request and request["cause"] == "missing_information":
+                instruction = (
+                    "Read this change_request as reviewer feedback. Check project sources first. "
+                    "Record the resolution or open question and cite the ADR version in context.json."
+                    if language == "en" else
+                    "Lee este change_request como comentario de revisión. Revisa primero las fuentes del proyecto. "
+                    "Registra la respuesta o pregunta abierta y cita la versión del ADR en context.json."
+                )
+                prompt += f"\n\n{instruction}\n{json.dumps(request, ensure_ascii=False)}"
         blocked = {}
         if stage in {"design", "evaluate"}:
             try:
@@ -1128,7 +1142,11 @@ def _supersede_remote(adr_id: str) -> None:
         print(f"Warning: {adr_id} is SUPERSEDED locally, but remote retrieval metadata could not be updated.", file=sys.stderr)
 
 
-def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, reject: Optional[str] = None, request_changes: Optional[str] = None, history: Optional[str] = None, retry_index: Optional[str] = None, actor: Optional[str] = None, note: str = "", supersedes: Optional[str] = None) -> int:
+def decide_action(
+    *, show: Optional[str] = None, accept: Optional[str] = None, reject: Optional[str] = None,
+    request_changes: Optional[str] = None, history: Optional[str] = None, retry_index: Optional[str] = None,
+    actor: Optional[str] = None, note: str = "", cause: Optional[str] = None, supersedes: Optional[str] = None,
+) -> int:
     selected = [("show", show), ("accept", accept), ("reject", reject), ("request changes", request_changes), ("history", history), ("retry index", retry_index)]
     actions = [(name, value) for name, value in selected if value]
     if len(actions) != 1:
@@ -1136,6 +1154,8 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
         return 2
     action, adr_id = actions[0]
     try:
+        if cause is not None and action != "request changes":
+            raise ValueError("--cause requires --request-changes.")
         if action == "show":
             record = load_adr(DATA, adr_id)
             validate_adr_record(record)
@@ -1159,12 +1179,16 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
                 return 0
             return _queue_adr_indexing(adr_id, supersedes=record.get("supersedes"))
         op = {"accept": "accept", "reject": "reject", "request changes": "request-changes"}[action]
-        if op == "request-changes" and not note.strip():
-            raise ValueError("Provide feedback with --note when requesting changes.")
         old_adr = supersedes
         if op == "accept" and old_adr:
             old_adr = old_adr.upper()
-        record = transition_adr(DATA, adr_id, op, actor=_adr_actor(actor), note=note, supersedes=old_adr)
+        record = transition_adr(DATA, adr_id, op, actor=_adr_actor(actor), note=note, cause=cause, supersedes=old_adr)
+        if op == "request-changes" and repeated_change_cause(record):
+            print(
+                f"Warning: the last two change requests for {record['adr_id']} cite {cause}. "
+                "Investigate the cause before redesigning.",
+                file=sys.stderr,
+            )
         print(f"{record['adr_id']} v{record['current_version']['version']}: {record['status']}.")
         if op == "accept":
             return _queue_adr_indexing(adr_id, supersedes=old_adr)
@@ -1251,6 +1275,7 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--retry-index", metavar="ADR_ID", help="Retry indexing an accepted ADR")
     p.add_argument("--approver", help="Approval actor recorded with acceptance")
     p.add_argument("--note", default="", help="Approval/rejection/revision note")
+    p.add_argument("--cause", choices=CHANGE_CAUSES, help="Reason for requesting changes")
     p.add_argument("--supersedes", help="Accepted ADR ID replaced by the newly accepted ADR")
     for role, actions in ROLE_ACTIONS.items():
         action_summary = "; ".join(f"kataliarc {role} {action}" for action in actions)
@@ -1315,7 +1340,11 @@ def main() -> None:
         elif args.command == "update":
             result = run_update(Path.home() if args.global_scope else Path.cwd(), dry_run=args.dry_run, yes=args.yes)
         elif args.command == "decide":
-            result = decide_action(show=args.show, accept=args.accept, reject=args.reject, request_changes=args.request_changes, history=args.history, retry_index=args.retry_index, actor=args.approver, note=args.note, supersedes=args.supersedes)
+            result = decide_action(
+                show=args.show, accept=args.accept, reject=args.reject, request_changes=args.request_changes,
+                history=args.history, retry_index=args.retry_index, actor=args.approver, note=args.note,
+                cause=args.cause, supersedes=args.supersedes,
+            )
         elif args.command in ROLE_ACTIONS:
             stage = args.role_action
             if stage == "match":

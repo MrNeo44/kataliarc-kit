@@ -60,7 +60,12 @@
           "status",
           "at",
           "actor"
-        ]
+        ],
+        "properties": {
+          "cause": {
+            "enum": ["missing_information", "missing_knowledge", "search_gap", "no_feasible_solution", null]
+          }
+        }
       }
     },
     "approval_history": {

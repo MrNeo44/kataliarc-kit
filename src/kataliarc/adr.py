@@ -12,6 +12,7 @@ from .models import blocked_scenarios
 
 
 ADR_STATUSES = {"PROPOSED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"}
+CHANGE_CAUSES = ("missing_information", "missing_knowledge", "search_gap", "no_feasible_solution")
 INDEX_STATUSES = {"NOT_REQUESTED", "PENDING", "INDEXING", "INDEXED", "FAILED"}
 REQUIRED_SECTIONS = {
     "problem_statement", "business_context_and_objectives", "quality_scenarios", "constraints",
@@ -147,7 +148,6 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
         for row in evaluation["alternative_results"]
     ]
     discarded_ids = {row["alternative_id"] for row in results if row["action"] == "DESCARTAR"}
-    hypotheses = _source(root, "policies.json", {})
     obstacles = hypotheses.get("obstacles", [])
     discarded = {item["obstacle_id"] for item in tactics.get("discarded_obstacles", [])}
     context_notes = root / "context.md"
@@ -250,11 +250,36 @@ def _event(record: dict, status: str, actor: str, note: str = "", **extra: Any) 
     record["updated_at"] = utc_now()
 
 
+def _pending_review(records: list[dict]) -> dict | None:
+    """Route feedback to the same proposal that the next revision will update."""
+    return next((item for item in reversed(records) if item["status"] == "UNDER_REVIEW"), None)
+
+
+def pending_change_request(root: Path) -> dict | None:
+    record = _pending_review(list_adrs(root))
+    if record is None:
+        return None
+    for event in reversed(record["history"]):
+        if event["status"] == "UNDER_REVIEW":
+            return {
+                "adr_id": record["adr_id"],
+                "version": event["version"],
+                "note": event["note"],
+                "cause": event.get("cause"),
+            }
+    return None
+
+
+def repeated_change_cause(record: dict) -> bool:
+    causes = [event.get("cause") for event in record["history"] if event["status"] == "UNDER_REVIEW"]
+    return len(causes) >= 2 and causes[-1] is not None and causes[-1] == causes[-2]
+
+
 def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
     """Propose one ADR for the evaluated alternatives while preserving approved versions."""
     sections = compose_sections(root, evaluation)
     existing = list_adrs(root)
-    pending = next((item for item in reversed(existing) if item["status"] == "UNDER_REVIEW"), None)
+    pending = _pending_review(existing)
     if pending is None:
         for record in reversed(existing):
             if record["status"] in {"PROPOSED", "ACCEPTED"} and record["current_version"]["sections"] == sections:
@@ -288,7 +313,12 @@ def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
     return [record]
 
 
-def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user", note: str = "", supersedes: str | None = None) -> dict:
+def transition(
+    root: Path, adr_id: str, action: str, *, actor: str = "local-user", note: str = "",
+    cause: str | None = None, supersedes: str | None = None,
+) -> dict:
+    if cause is not None and (action != "request-changes" or cause not in CHANGE_CAUSES):
+        raise ValueError("Use --cause with --request-changes and choose one of: " + ", ".join(CHANGE_CAUSES))
     record = load_adr(root, adr_id)
     status = record["status"]
     if action == "accept":
@@ -317,7 +347,9 @@ def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user
     elif action == "request-changes":
         if status not in {"PROPOSED", "UNDER_REVIEW"}:
             raise ValueError(f"Cannot request changes for an ADR in {status} state.")
-        _event(record, "UNDER_REVIEW", actor, note, version=record["current_version"]["version"])
+        if not note.strip():
+            raise ValueError("Provide feedback with --note when requesting changes.")
+        _event(record, "UNDER_REVIEW", actor, note, version=record["current_version"]["version"], cause=cause)
     elif action == "supersede":
         if status != "ACCEPTED":
             raise ValueError("Only an accepted ADR can be superseded.")

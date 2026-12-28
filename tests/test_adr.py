@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -417,3 +418,65 @@ def test_problem_statement_links_measures_to_retained_obstacles_and_reads_legacy
     validate_record(legacy)
     schema.validate(legacy)
     assert "Legacy recovery problem" in render_markdown(legacy)
+
+
+@pytest.mark.parametrize("cause", ["missing_information", "missing_knowledge", "search_gap", "no_feasible_solution", None])
+def test_change_request_reaches_design_and_only_missing_information_reaches_pohl(
+    tmp_path, monkeypatch, cause,
+):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    note = "Confirm the client's recovery target."
+    args = ["kataliarc", "decide", "--request-changes", "ADR-001", "--note", note]
+    if cause:
+        args.extend(["--cause", cause])
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+    expected = {"adr_id": "ADR-001", "version": 1, "note": note, "cause": cause}
+    assert load_adr(root, "ADR-001")["history"][-1]["cause"] == cause
+
+    prompts = []
+
+    def capture(self, agent, prompt, cwd):
+        prompts.append(prompt)
+        return cli.AgentResult(0)
+
+    monkeypatch.setattr(cli.AgentProvider, "run", capture)
+    assert cli.run_stage("elicit", True) == 0
+    if cause == "missing_information":
+        assert json.dumps(expected, ensure_ascii=False) in prompts[0]
+    else:
+        assert note not in prompts[0]
+    assert cli.run_stage("design", True, rag_enabled=False, ask_user=False) == 0
+    assert json.loads((root / "toulmin-input.json").read_text())["change_request"] == expected
+    assert "change_request" in prompts[1] and "tactics.md" in prompts[1]
+    assert "no candidates in the catalog, ADRs, or experience" in prompts[1] or "candidatas en el catálogo, los ADR ni la experiencia" in prompts[1]
+
+    create_proposals(root)
+    assert cli.run_stage("design", True, rag_enabled=False, ask_user=False) == 0
+    assert "change_request" not in json.loads((root / "toulmin-input.json").read_text())
+
+
+def test_warning_compares_the_last_two_requests_across_versions(tmp_path, monkeypatch, capsys):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    for cause, warning in [
+        ("search_gap", False), ("search_gap", True), ("missing_knowledge", False),
+        (None, False), (None, False), ("missing_knowledge", False),
+    ]:
+        assert cli.decide_action(request_changes="ADR-001", note="Revisit recovery", cause=cause) == 0
+        assert ("Investigate the cause" in capsys.readouterr().err) == warning
+        create_proposals(root)
+    assert load_adr(root, "ADR-001")["current_version"]["version"] == 7
+
+
+def test_change_request_requires_feedback_and_restricts_cause(tmp_path, monkeypatch, capsys):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    assert cli.decide_action(request_changes="ADR-001", cause="search_gap", note="  ") == 2
+    assert "--note" in capsys.readouterr().err
+    assert cli.decide_action(accept="ADR-001", cause="search_gap") == 2
+    assert cli.decide_action(request_changes="ADR-001", cause="unknown", note="Review") == 2
+    assert load_adr(root, "ADR-001")["status"] == "PROPOSED"
