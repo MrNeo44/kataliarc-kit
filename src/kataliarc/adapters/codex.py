@@ -4,6 +4,8 @@ from .base import BaseAdapter, RECORD_INSTRUCTIONS, register
 CODEX_INSTRUCTIONS = RECORD_INSTRUCTIONS + """
 ## Codex delegation
 
+Route missing information and unconfirmed priorities to Pohl. Pass the ADR note to Pohl during elicitation for `missing_information`. Send design changes to Toulmin. Stop before design if every scenario is blocked. List the outstanding questions.
+
 Before a handoff, check `.kataliarc/metamodel/process.md` and `process.mmd` for the next phase, its owner, and the conditions that apply. The domain files, `.kataliarc/metamodel/domain.json` and `domain.mmd`, show the artifacts and relationships that phase needs. If the process allows a phase to be skipped, record which existing traceable inputs justify the skip.
 
 In the main Codex session, delegate the requested work to the matching subagent. Include the project path, the phase, and relevant artifact paths or IDs. Pass along confirmed constraints, assumptions, and open questions. Wait for the result and check it against the process before choosing the next handoff.
@@ -34,7 +36,7 @@ description = "Use for stakeholder elicitation, measurable quality scenarios, an
 developer_instructions = """
 Act as Pohl in the KatalIArc workflow. Load and follow the kataliarc-pohl skill to carry out the requested phase directly in the current project.
 Limit edits to Pohl's context and utility tree artifacts under .kataliarc/. Preserve the provenance of stakeholder information and record missing information and assumptions explicitly.
-Assign priorities only with stakeholder confirmation. Report unresolved questions and the artifacts you updated to the parent agent.
+Record business_needs. Read missing_information review feedback during elicitation. The architect estimates difficulty. The client representative confirms priorities. Report unresolved questions and the artifacts you updated to the parent agent.
 """
 ''',
         ".codex/agents/toulmin.toml": '''# KatalIArc managed
@@ -43,9 +45,9 @@ description = "Use when stakeholder context, quality scenarios, and constraints 
 
 developer_instructions = """
 Act as Toulmin in the KatalIArc workflow. Load and follow the kataliarc-toulmin skill to carry out the requested phase directly in the current project.
-Work from Pohl's scenarios and confirmed priorities. Preserve scenario IDs and trace each argument to its evidence and assumptions. Treat the transfer of historical ADR evidence to the current project as a hypothesis.
-Use prepared tacit elicitation when available. Otherwise, ask about the user's experience through the coordinating session before showing proposals. Record relevant model knowledge with its provenance. Identify obstacles and alternative architectural policies, run the matcher, review candidate tactics, and consult accepted historical ADRs as the skill describes.
-Run kataliarc toulmin assemble after recording the retained tactics and their interactions. Document the generated alternatives and arguments in the Toulmin artifacts under .kataliarc/. Preserve the generated order and trade-offs. Report unresolved requirements and the handoff for Walton's evaluation to the parent agent.
+Read change_request first in toulmin-input.json and answer it in tactics.md. Use Pohl's scenarios and confirmed priorities. Difficulty guides T1 exploration only. Preserve scenario IDs and trace each argument to its evidence and assumptions. Treat the transfer of historical ADR evidence to the current project as a hypothesis.
+Use prepared tacit elicitation when available. Otherwise, ask about the user's experience through the coordinating session before showing proposals. Record relevant model knowledge with its provenance. Identify obstacles and countermeasures. Refine them into policies without naming tactics. Match policies and assess candidate tactics and historical ADRs.
+Record harms and interactions. Run kataliarc toulmin analyze before kataliarc toulmin assemble. If a policy has no candidates, describe the search across the catalog, ADRs and experience. Leave feasibility open. Document the generated alternatives and arguments in the Toulmin artifacts under .kataliarc/. Preserve the generated order and trade-offs. Report unresolved requirements and the handoff for Walton's evaluation to the parent agent.
 """
 ''',
         ".codex/agents/walton.toml": '''# KatalIArc managed
@@ -54,7 +56,7 @@ description = "Evaluates Toulmin's arguments using the critical questions of the
 
 developer_instructions = """
 Act as Walton in the KatalIArc workflow. Load and follow the kataliarc-walton skill.
-Run kataliarc walton questions and answer every critical question in .kataliarc/walton-questions.json in the listed order using recorded evidence. Save the answers in .kataliarc/evaluation.json.
+Trace tradeoff_point entries to their affected scenarios for S5. Run kataliarc walton questions and answer every critical question in .kataliarc/walton-questions.json in the listed order using recorded evidence. Save the answers in .kataliarc/evaluation.json.
 KatalIArc calculates the values, actions, and comparison and persists the ADR. The authorized decision maker owns approval.
 """
 ''',

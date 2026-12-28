@@ -7,7 +7,7 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
 - The stakeholder provides context, needs, and constraints. The agent records where that information came from.
 - Before proposing a design, the agent identifies drivers and gaps. It also records assumptions and risks.
 - Pohl checks the supplied project sources before passing an open requirement question to the stakeholder. Record the remaining gaps, assumptions, risks, and validation actions. Unconfirmed critical information blocks the scenarios that depend on it. Work based on a noncritical assumption stays provisional.
-- The client representative confirms priorities. Track whether a constraint is mandatory separately from scenario priority.
+- The client representative confirms priorities. The architect estimates difficulty. Track whether a constraint is mandatory separately from scenario priority.
 - Compare alternatives against the quality scenarios, constraints, and trade-offs. A review may send the work back for revision or validation.
 - The outcome records the rationale, drivers, alternatives, and trade-offs. Include missing information, assumptions, risks, evidence, and limits. The outcome stays provisional if confirmation or evidence is missing.
 
@@ -17,7 +17,7 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
 |---|---|---|---|
 | Elicit and frame | Pohl | Gather `Stakeholder`, `BusinessNeed`, and `BusinessGoal` records. Also gather `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint`. Derive each `ArchitecturalDriver`. Identify each `QualityAttribute` and measurable `QualityScenario`. Mark unknowns and assumptions. | Update `.kataliarc/context.json` and `.kataliarc/context.md`. Group scenario IDs in `.kataliarc/utility-tree.json`. Check available sources and ask about gaps that still need stakeholder input. Toulmin receives the scenarios and constraints once there is enough information. |
 | Confirm priorities | Pohl with client representative | Group scenarios by quality attribute using `UtilityTreeBranch`. Ask the client representative to confirm business priorities. | Keep scenario details and priority in `context.json`. Store only IDs and attribute names in `utility-tree.json`. Then hand the confirmed scenarios to Toulmin. |
-| Design and argue | Toulmin | Elicit tacit knowledge from the user before stating relevant model knowledge. For each `Obstacle`, describe how each `Countermeasure` addresses it. Refine each response into `ArchitecturalPolicy` records. Match tactics and historical ADRs by policy. Review tactics with Q1–Q5, then generalize historical decisions that pass Q2–Q4. Retain every `ArchitecturalTactic` that passes for a policy. Record each `TacticInteraction` before running `toulmin assemble`. Document each generated `ArchitecturalAlternative` and its `ArchitecturalArgument`. | Walton receives the tactics, alternatives, trade-offs, and arguments. Use historical knowledge as evidence and judge applicability against the current scenario. |
+| Design and argue | Toulmin | Collect experience. Write obstacles, countermeasures and policies. Review matches and record retained tactics, harms and interactions. Run `toulmin analyze` and `toulmin assemble`. Explain the generated alternatives. | Give Walton the alternatives, trade-offs, arguments and supporting evidence. |
 | Select critical questions | KatalIArc | Apply rules S1–S5 to each applicable Toulmin argument for each alternative and non-blocked scenario. | `kataliarc walton questions` writes `.kataliarc/walton-questions.json`. |
 | Answer critical questions | Walton | Answer every listed question in order using recorded evidence. | Write the argument assessments to `.kataliarc/evaluation.json`. |
 | Calculate outcomes | KatalIArc | Take the worst value at each level, from argument to scenario to alternative. Apply R1–R4. Compare the alternatives that remain. | `kataliarc walton decide` records the calculated values, actions, and trade-offs. |
@@ -52,27 +52,27 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
 6. Elicit quality scenarios using their stimulus, environment, and known context. Capture the response, response measure, and acceptance criteria. Record missing information, assumptions, and provenance. Give each referenced source record a stable `id`. Put those IDs in each scenario's `source_refs`. Each scenario gets its own `evidence_status` based on the evidence for that scenario.
 7. The architect estimates difficulty. Use it only to guide the depth of T1 exploration. The client representative confirms scenario priorities. Ask for that confirmation and leave each priority pending/unknown until it is confirmed. Track mandatory constraints separately.
 8. Group scenario IDs by quality attribute in the utility tree. Keep the canonical definitions and priorities only in `context.json`.
-9. Send Toulmin the problem, context, and constraints. Include the confirmed scenarios and those marked as pending. Toulmin proposes the tactics and alternatives.
+9. Send Toulmin the problem, context, and constraints. Include independent scenarios and references to blocked ones. Toulmin proposes tactics and explains the alternatives the kit generates.
 
 Pohl does not propose tactics or alternatives.
 
 ## Toulmin design sequence
 
-1. Consult relevant architectural knowledge (T1). Before showing a proposal for a non-blocked scenario, ask the user about prior experience, their solution, and the outcome they saw. In a terminal, `kataliarc toulmin design` asks all three questions before launching the agent unless `--no-ask` is set. It saves the outcome under `tacit_elicitation` in `.kataliarc/toulmin-input.json`.
+1. Consult relevant architectural knowledge (T1). Read `change_request` first when present. Address the note in `tactics.md`. Before showing a proposal for a non-blocked scenario, ask the user about prior experience, their solution, and the outcome they saw. In a terminal, `kataliarc toulmin design` asks all three questions before launching the agent unless `--no-ask` is set. It saves the outcome under `tacit_elicitation` in `.kataliarc/toulmin-input.json`.
 
    A complete account becomes a `ProjectExperience`. If any question goes unanswered or nobody can answer, record that tacit knowledge was not elicited. Then record relevant model knowledge as an `ExpertHeuristic`.
 
-   Identify an `Obstacle` for each distinct cause that could keep the scenario from meeting its response measure. Write a `Countermeasure` for each response. Choose prevent, reduce, or mitigate. Refine each into one or more `ArchitecturalPolicy` records. State what the solution must do without naming a tactic. Run `kataliarc toulmin match` to match catalog tactics and historical ADRs by policy. Resolve the redundancy warnings.
+   Identify an `Obstacle` for each distinct cause that could keep the scenario from meeting its response measure. Write a `Countermeasure` for each response. Choose a strategy of `prevent`, `reduce` or `mitigate`. Refine each response into one or more `ArchitecturalPolicy` records. State what the solution must do without naming a tactic. Run `kataliarc toulmin match`. The kit compares each policy with the catalog tactic’s `mechanism` field and retrieves related ADRs. Resolve the redundancy warnings.
 
    Review tactic candidates with Q1–Q5. Next, review each retained ADR fragment with Q2–Q4. Generalize applicable decisions into evidence for catalog tactics or into derived tactics for user validation. Record the ADR assessments. Keep every tactic that passes Q1–Q5 for a policy and record its support. Several tactics may satisfy the same policy.
 2. Propose tactics (T2). Use the catalog or derive tactics from ADRs and elicited experience. Explain each tactic's mechanism and interactions. Every proposed design decision takes the form of a tactic.
    Apply Q4 to each candidate. Discard it if it harms a mandatory scenario or one with higher confirmed priority. Record other harms with their scenario IDs and reasons.
 
-   Run `kataliarc toulmin analyze` after T2. The kit marks the sole retained tactic covering an obstacle and tactics that help one scenario but harm another. It writes `tradeoff-analysis.json`. Repeat the analysis after changing its inputs.
+   Run `kataliarc toulmin analyze` after T2. A sensitivity point marks the only retained tactic covering an obstacle. A trade-off point marks a tactic that helps one scenario and harms another. The kit writes `tradeoff-analysis.json`. Repeat the analysis after changing its inputs.
 
-3. At T3 the kit generates alternatives with `kataliarc toulmin assemble`. Toulmin explains each combination in `alternatives.md`. The kit builds every one-tactic-per-policy combination in ID order. To resolve a negative interaction without a mitigation, it uses each tactic's best confirmed scenario priority. A tie produces two variants. The kit discards a combination if each tactic in the clash serves a mandatory scenario.
+3. At T3 the kit generates alternatives with `kataliarc toulmin assemble`. Toulmin explains each combination in `alternatives.md`. The kit enumerates combinations in ID order. It assigns one tactic to each retained policy. To resolve a negative interaction without a mitigation, it uses each tactic's best confirmed scenario priority. A tie produces two variants. The kit discards a combination if each tactic in the clash serves a mandatory scenario.
 
-   Keep the generated order, membership and both `priority_conflict` and `tradeoff_point` trade-offs. Account for each uncovered scenario in the trade-offs. Mandatory scenarios must stay covered. Answer questions 12–16 for each generated alternative in `alternatives.md`.
+   Keep the generated order and membership. Preserve both `priority_conflict` and `tradeoff_point` trade-offs. Account for each uncovered scenario in the trade-offs. Mandatory scenarios must stay covered. Answer questions 12–16 for each generated alternative in `alternatives.md`.
 4. Construct arguments (T4). Each argument has a claim, grounds, warrant, backing, qualifier, and rebuttal. In backing, trace the scenario, obstacle, countermeasure, and policy. Include the match and its score, the tactic, and the tactic's mechanism. Cite kept ADR evidence by ID in backing or rebuttal according to its assessment. Name partly resolved obstacles in rebuttal. The score explains retrieval. The argument justifies applicability. Hand the alternatives and arguments to Walton.
 
 ## Walton evaluation
@@ -98,11 +98,18 @@ Pohl does not propose tactics or alternatives.
 
 4. **W4 (KatalIArc).** Save the proposal as `PROPOSED`. The ADR contains the scheme answers and calculated outcomes. It also records trade-offs, mitigations, and open questions. The authorized decision maker reviews it and chooses whether to accept, reject, or request changes.
 
+## Index the decision
+
+Record approval before queuing the accepted ADR. The worker builds a retrieval projection with provenance metadata. It checks the stable index key for an existing upload. It reuses the remote resource or attaches the new projection to the configured vector store.
+
+The worker checks processing status and records the remote IDs on success. Indexing moves from `PENDING` through `INDEXING` to `INDEXED` or `FAILED`. A retry uses the same stable key. Indexing failure preserves the accepted decision. Retrieval for current design excludes superseded versions.
+
 ## Feedback and stop conditions
 
+- Read pending `change_request` feedback first. Toulmin responds in `tactics.md`. Pohl receives `missing_information` notes during elicitation. A request needs `--note`. Use `--cause` to record missing information, missing knowledge, a search gap or a failed feasibility search. The kit warns after two requests for the same stated cause on a single ADR.
+- If no tactic satisfies a policy, report the search outcome for the catalog, historical ADRs and experience. Leave the feasibility question open.
 - If all scenarios are blocked, stop before Toulmin. List the outstanding questions and their source IDs. Otherwise continue with the independent scenarios.
 - Route design feedback to T1. Return to P3 for missing information or an unconfirmed priority.
-
 - Send newly discovered requirements or changed assumptions back to Pohl during design or evaluation. Pohl reviews the sources, asks stakeholders when clarification is needed, and updates the scenarios.
 - An unconfirmed critical record blocks scenarios that depend on it. Defer their design, evaluation, and decisions. Before resuming, return to Pohl to record the confirmation and update the affected scenarios.
 - Skip a stage only if its inputs are already available and traceable. Record the basis for the skip.

@@ -1,5 +1,6 @@
 classDiagram
-  namespace Businessproblem["Business problem"] {
+  %% Business problem
+  namespace Business_problem {
     class Stakeholder {
       +string id
       +string name
@@ -39,7 +40,8 @@ classDiagram
     }
   }
 
-  namespace Technicalproblem["Technical problem"] {
+  %% Technical problem
+  namespace Technical_problem {
     class ArchitecturalDriver {
       +string id
       +string description
@@ -106,7 +108,8 @@ classDiagram
     }
   }
 
-  namespace Knowledge["Knowledge"] {
+  %% Knowledge
+  namespace Knowledge {
     class ArchitecturalKnowledge {
       +string id
       +string description
@@ -172,7 +175,8 @@ classDiagram
     }
   }
 
-  namespace Solution["Solution"] {
+  %% Solution
+  namespace Solution {
     class Countermeasure {
       +string id
       +string obstacle_id
@@ -244,6 +248,13 @@ classDiagram
       +string severity
       +string provenance
       +evidence_status evidence_status
+      +string decision_id
+      +string[] scenario_ids
+      +string causal_mechanism
+      +string consequence
+      +object[] evidence
+      +CONFIRMED_CONDITION status
+      +string mitigation
     }
     class TradeOff {
       +string id
@@ -256,6 +267,13 @@ classDiagram
       +string favored_tactic_id
       +string removed_tactic_id
       +string tradeoff_point_id
+      +string decision_id
+      +string property
+      +string shared_mechanism
+      +object[] business_priorities
+      +string[] assumptions
+      +object[] evidence
+      +string[] mitigations
     }
     class ScenarioAssessment {
       +string alternative_id
@@ -313,14 +331,13 @@ classDiagram
       +string adr_id
       +string project_id
       +string origin
-      +string title
       +adr_status status
       +ADRVersion current_version
       +ADRVersion[] versions
       +object[] history
       +object[] approval_history
       +object indexing
-      +string supersedes
+      +ADR supersedes
     }
     class ADRVersion {
       +integer version

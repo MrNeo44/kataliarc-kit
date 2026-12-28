@@ -1452,7 +1452,22 @@ def test_domain_files_have_the_same_entities_and_relationships():
     assert len(classes) == len(domain["entities"]) == 41
     assert set(classes) == set(domain["entities"])
     assert not {"Mechanism", "ArchitecturalProblem", "BusinessProblem"}.intersection(classes)
-    assert diagram.count("namespace ") == 4
+    zones = re.findall(r"^  namespace (\w+) \{\n(.*?)^  }", diagram, re.M | re.S)
+    assert len(zones) == 4
+    members = {name: set(re.findall(r"class (\w+) \{", body)) for name, body in zones}
+    assert members["Business_problem"] == {"Stakeholder", "BusinessNeed", "BusinessGoal", "BusinessRequirement"}
+    assert members["Technical_problem"] == {
+        "ArchitecturalDriver", "ArchitecturalContext", "ArchitecturalConstraint", "QualityAttribute",
+        "QualityScenario", "UtilityTreeBranch", "Obstacle",
+    }
+    assert members["Knowledge"] == {
+        "ArchitecturalKnowledge", "ExplicitArchitecturalKnowledge", "TacitArchitecturalKnowledge",
+        "ArchitecturalStyle", "ReferenceArchitecture", "ExpertHeuristic", "ProjectExperience", "PolicyMatch", "ADRMatch",
+    }
+    assert members["Solution"] == set(classes) - members["Knowledge"] - members["Technical_problem"] - members["Business_problem"]
+    for name, attributes in re.findall(r"^    class (\w+) \{\n(.*?)^    }", diagram, re.M | re.S):
+        fields = {line.split()[-1] for line in attributes.splitlines() if line.strip().startswith("+")}
+        assert fields == domain["entities"][name]["attributes"].keys(), name
     links = [line for line in diagram.splitlines() if " --> " in line or " <|-- " in line or " -- " in line]
     assert len(links) == len(domain["relationships"]) == 59
     for relation in domain["relationships"]:

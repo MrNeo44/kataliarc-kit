@@ -760,3 +760,17 @@ def test_scenario_difficulty_is_optional_and_validated(tmp_path, monkeypatch, ca
     path.write_text(json.dumps(context))
     assert cli.run_stage("design", True) == 2
     assert "difficulty" in capsys.readouterr().err
+
+
+def test_managed_role_instructions_and_schema_copies_match_the_package():
+    from kataliarc.adapters.codex import CodexAdapter
+
+    source = Path(cli.__file__).parent
+    root = source.parents[1]
+    for role in ("pohl", "toulmin", "walton"):
+        installed = root / f".agents/skills/kataliarc-{role}/SKILL.md"
+        assert installed.read_bytes() == (source / f"templates/skills/{role}/SKILL.md").read_bytes()
+    for name, body in {**CodexAdapter.instruction_files, **CodexAdapter.extra_files}.items():
+        assert (root / name).read_text() == body
+    for schema in (source / "resources/schemas").glob("*.schema.json"):
+        assert (root / "schemas" / schema.name).read_bytes() == schema.read_bytes()

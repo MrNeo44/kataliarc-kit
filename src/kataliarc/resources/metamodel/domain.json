@@ -178,7 +178,7 @@
     "Countermeasure": {
       "description": "A design response that prevents an obstacle, reduces its likelihood or mitigates its effects.",
       "attributes": {
-        "id": "string",
+        "id": "CM-NN",
         "obstacle_id": "string",
         "strategy": "prevent | reduce | mitigate",
         "description": "string",
@@ -286,18 +286,18 @@
       }
     },
     "SensitivityPoint": {
-      "description": "A kit-computed point marking the only kept tactic covering one or more obstacles for a quality scenario.",
+      "description": "The sole retained tactic that covers a given obstacle for a scenario.",
       "attributes": {
-        "id": "string",
+        "id": "SP-NN",
         "tactic_id": "string",
         "scenario_id": "string",
         "obstacle_ids": "string[]"
       }
     },
     "TradeOffPoint": {
-      "description": "A kit-computed point marking a kept tactic that covers a scenario and may worsen other scenarios.",
+      "description": "A retained tactic that supports one scenario and harms another.",
       "attributes": {
-        "id": "string",
+        "id": "TP-NN",
         "tactic_id": "string",
         "favored_scenario_ids": "string[]",
         "harmed_scenario_ids": "string[]",
@@ -388,8 +388,8 @@
         "affected_scenario_ids": "string[]",
         "decision_id": "string",
         "property": "string",
-        "positive_effects": "object[] or scenario ID strings for priority_conflict",
-        "negative_effects": "object[] or scenario ID strings for priority_conflict",
+        "positive_effects": "object[] or scenario ID strings for generated trade-offs",
+        "negative_effects": "object[] or scenario ID strings for generated trade-offs",
         "origin": "priority_conflict or tradeoff_point",
         "interaction_id": "string",
         "favored_tactic_id": "string",

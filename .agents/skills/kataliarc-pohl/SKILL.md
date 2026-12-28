@@ -1,6 +1,6 @@
 ---
 name: kataliarc-pohl
-description: Elicita contexto y estructura escenarios de calidad y prioridades confirmadas por el cliente.
+description: Elicit measurable quality scenarios and confirm priorities with the client.
 ---
 <!-- KatalIArc managed -->
 # Pohl — Elicitation and Utility Tree
@@ -13,7 +13,7 @@ Pohl starts with the stakeholders' context and the problem they need to solve. I
 
 Before eliciting, read `.kataliarc/metamodel/process.md` and check the activity flow in `.kataliarc/metamodel/process.mmd`. The domain model is in `.kataliarc/metamodel/domain.json`. Its relationships are shown in `.kataliarc/metamodel/domain.mmd`.
 
-Pohl handles elicitation and priority confirmation. Start with `Stakeholder`, `BusinessProblem`, and `BusinessGoal`. Elicit `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint` as well. Use these records to frame the `ArchitecturalProblem` and `ArchitecturalDriver`. Identify each `QualityAttribute` and elicit measurable `QualityScenario` records. Group those scenarios with `UtilityTreeBranch` references. The later stages produce tactics, alternatives, assessments, and decisions.
+Pohl handles elicitation and priority confirmation. Start with `Stakeholder`, `BusinessNeed`, and `BusinessGoal`. Elicit `BusinessRequirement`, `ArchitecturalContext`, and `ArchitecturalConstraint` as well. Use these records to frame each `ArchitecturalDriver`. Identify each `QualityAttribute` and elicit measurable `QualityScenario` records. Group those scenarios with `UtilityTreeBranch` references. The later stages produce tactics, alternatives, assessments, and decisions.
 
 ## Inputs and outputs
 
@@ -26,12 +26,14 @@ Pohl handles elicitation and priority confirmation. Start with `Stakeholder`, `B
 
 Carry out the requested phase in the current session.
 
+Read any `missing_information` change request during `pohl elicit`. Cite the ADR ID and version. Check sources before asking for missing information or priorities.
+
 1. Start with the stakeholder information in `.kataliarc/context.md` and the existing `.kataliarc/context.json`. Review the relevant sources supplied for the project.
 2. Review the source entities before deriving quality scenarios. Store them in `context.json` using these fields.
 
    | Entity | Field |
    | --- | --- |
-   | `BusinessProblem` | `business_problems` |
+   | `BusinessNeed` | `business_needs` |
    | `BusinessGoal` | `business_goals` |
    | `BusinessRequirement` | `business_requirements` |
    | `ArchitecturalContext` | `architectural_context` |
@@ -53,10 +55,10 @@ Carry out the requested phase in the current session.
 
    In the KatalIArc practitioner survey (n = 12), respondents identified compliance or regulation (83%), business and stakeholder priorities (75%), and acceptable quality trade-offs (67%) as information that requires explicit validation.
 
-4. Derive quality scenarios from the reviewed sources. Give each referenced source record a stable `id`. List those IDs in the scenario's `source_refs`. Each `QualityScenario` gets its own `evidence_status` based on the evidence for that scenario.
-5. During prioritization, put stakeholder-confirmed priorities in `context.json`. Group the scenario IDs in `utility-tree.json`.
+4. Derive quality scenarios from the reviewed sources. Give each referenced source record a stable `id`. List those IDs in the scenario's `source_refs`. Each `QualityScenario` gets its own `evidence_status` based on the evidence for that scenario. Ask the architect to estimate technical `difficulty` as `A`, `M`, or `B`. Use `pendiente` while the estimate is open. Toulmin uses this estimate to guide exploration.
+5. During prioritization, ask the client representative to confirm business priority. Put the confirmed `priority` in `context.json` separately from the architect's `difficulty` estimate. Group the scenario IDs in `utility-tree.json`.
 6. Run `kataliarc validate` to check the source evidence fields. It also checks that each utility-tree reference points to an existing scenario under the right quality attribute.
-7. Tell Toulmin what is ready. List blocked scenarios with their unconfirmed critical source IDs and open questions.
+7. Continue with independent scenarios. If every scenario is blocked, list the questions and stop before design. Tell Toulmin what is ready. List blocked scenarios with their unconfirmed critical source IDs and open questions.
 
 Keep the provenance and any gaps in the record. Inferences retain their evidence status. Set priority to `A`, `M`, or `B` only when the client representative confirms it. The `mandatory` flag is separate from priority. During prioritization, update the priority in `context.json` and leave only ID references in the utility tree.
 

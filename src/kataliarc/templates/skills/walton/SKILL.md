@@ -1,6 +1,6 @@
 ---
 name: kataliarc-walton
-description: Evalúa los argumentos de Toulmin con los esquemas de Cañete y Walton y registra respuestas a sus preguntas críticas.
+description: Assess Toulmin’s arguments with the selected critical questions and cite evidence.
 metadata:
   version: "3.0.0"
 ---
@@ -29,9 +29,9 @@ An evidence reference uses `{ "kind": "DIRECTA|INFERENCIA|ANALOGIA|CATALOGO", "r
 - Context and references
 - Repository findings
 - `HEU` or `EXP` records in `tactics.md`
-- Policies, tactics, interactions, and trade-offs
+- Obstacles, countermeasures, policies, tactics, interactions and trade-offs
 - Retained historical ADR fragments in `policy-matches.json`
 
-For compensation questions, read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
+For compensation questions, trace each `tradeoff_point` to its tactic and affected scenarios in `tradeoff-analysis.json`. Follow the selected S5 questions. Read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
 
 If CQ answers need more explanation, use `evaluation.md`. The kit calculates grades, rules, and actions through `kataliarc walton decide`. The command also compares the alternatives by scenario. The ADR decision belongs to the authorized decision maker.
