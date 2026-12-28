@@ -10,8 +10,9 @@
     "quality_scenarios",
     "references"
   ],
+  "not": {"required": ["business_problems"]},
   "properties": {
-    "business_problems": {
+    "business_needs": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/source_evidence"
@@ -73,6 +74,11 @@
               "B",
               "pendiente"
             ]
+          },
+          "difficulty": {
+            "enum": ["A", "M", "B", "pendiente"],
+            "default": "pendiente",
+            "description": "The architect estimates technical difficulty for T1 exploration."
           },
           "acceptance_criteria": {
             "type": [

@@ -1,1 +1,195 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"KatalIArc tactics and alternatives","type":"object","required":["scenario_arguments","tactics","tactic_interactions","alternatives"],"properties":{"scenario_arguments":{"type":"array","items":{"type":"object","anyOf":[{"required":["tactic_id"]},{"required":["alternative_id"]}],"required":["scenario_id","claim","grounds","warrant","backing","qualifier","rebuttal","evidence_status"],"properties":{"id":{"type":"string","minLength":1},"alternative_id":{"type":"string","minLength":1},"scenario_id":{"type":"string"},"tactic_id":{"type":"string"},"claim":{"type":"string"},"grounds":{"type":"array"},"warrant":{"type":"string"},"backing":{"type":"array"},"qualifier":{"type":"string"},"rebuttal":{"type":"string"},"source_refs":{"type":"array"},"evidence_status":{"enum":["documentada","inferencia/hipótesis","desconocida"]}}}},"tactics":{"type":"array"},"tactic_interactions":{"type":"array"},"alternatives":{"type":"array","items":{"type":"object","required":["id"],"properties":{"id":{"type":"string","minLength":1},"tactic_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","minLength":1}}}}}}}
+{"$schema":"https://json-schema.org/draft/2020-12/schema","title":"KatalIArc tactics and alternatives","type":"object","required":["scenario_arguments","tactics","tactic_interactions","alternatives"],"properties":{"scenario_arguments":{"type":"array","items":{"type":"object","anyOf":[{"required":["tactic_id"]},{"required":["alternative_id"]}],"required":["scenario_id","claim","grounds","warrant","backing","qualifier","rebuttal","evidence_status"],"properties":{"id":{"type":"string","minLength":1},"alternative_id":{"type":"string","minLength":1},"scenario_id":{"type":"string"},"tactic_id":{"type":"string"},"claim":{"type":"string"},"grounds":{"type":"array"},"warrant":{"type":"string"},"backing":{"type":"array"},"qualifier":{"type":"string"},"rebuttal":{"type":"string"},"source_refs":{"type":"array"},"evidence_status":{"enum":["documentada","inferencia/hipótesis","desconocida"]}}}},
+  "tactics": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "dependentRequired": {
+        "candidate_origin": ["satisfies_policy_ids"],
+        "satisfies_policy_ids": ["candidate_origin"]
+      },
+      "properties": {
+        "harms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scenario_id", "reason"],
+            "properties": {
+              "scenario_id": {"type": "string", "pattern": "\\S"},
+              "reason": {"type": "string", "pattern": "\\S"}
+            }
+          }
+        },
+        "satisfies_policy_ids": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/policy_id"}
+        },
+        "candidate_origin": {
+          "type": "object",
+          "required": ["match_type"],
+          "properties": {
+            "match_type": {"enum": ["policy", "derived"]},
+            "policy_match_ids": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^PM-[0-9]{2,}$"}
+            },
+            "adr_evidence_ids": {
+              "type": "array", "minItems": 1, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "\\S"}
+            },
+            "policy_id": {"$ref": "#/$defs/policy_id"},
+            "justification": {"type": "string"}
+          },
+          "if": {"properties": {"match_type": {"const": "policy"}}},
+          "then": {"anyOf": [{"required": ["policy_match_ids"]}, {"required": ["adr_evidence_ids"]}]},
+          "else": {
+            "required": ["justification"],
+            "properties": {"justification": {"pattern": "\\S"}}
+          }
+        }
+      }
+    }
+  },
+  "tactic_interactions":{"type":"array"},
+  "alternatives": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "tactic_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "covered_obstacle_ids": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/obstacle_id"}
+        },
+        "covered_countermeasure_ids": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/countermeasure_id"}
+        },
+        "policy_assignments": {
+          "type": "object", "propertyNames": {"$ref": "#/$defs/policy_id"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        },
+        "uncovered_scenario_ids": {"$ref": "#/$defs/id_list"},
+        "tradeoffs": {"type": "array", "items": {"$ref": "#/$defs/assembly_tradeoff"}}
+      }
+    }
+  },
+  "discarded_alternatives": {
+    "type": "array",
+    "items": {
+      "type": "object", "required": ["tactic_ids", "reason", "interaction_id"],
+      "properties": {
+        "tactic_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
+        "reason": {"const": "unresolvable_mandatory_conflict"},
+        "interaction_id": {"type": "string", "minLength": 1}
+      }
+    }
+  },
+  "discarded_policies": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["policy_id", "justification"],
+      "properties": {
+        "policy_id": {"$ref": "#/$defs/policy_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  },
+  "adr_assessments": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["evidence_id", "policy_id", "decision", "conditions", "observed_outcome", "status", "reason"],
+      "properties": {
+        "evidence_id": {"type": "string", "pattern": "\\S"},
+        "policy_id": {"$ref": "#/$defs/policy_id"},
+        "decision": {"type": "string", "pattern": "\\S"},
+        "conditions": {"type": "array", "items": {"type": "string"}},
+        "observed_outcome": {"type": ["string", "null"]},
+        "status": {"enum": ["kept", "discarded"]},
+        "failed_question": {"enum": ["Q2", "Q3", "Q4"]},
+        "reason": {"type": "string", "pattern": "\\S"},
+        "generalized_to": {"type": "string", "pattern": "\\S"},
+        "relation": {"enum": ["supports", "warns", "derives"]}
+      },
+      "if": {"properties": {"status": {"const": "kept"}}},
+      "then": {"required": ["generalized_to", "relation"]},
+      "else": {"required": ["failed_question"]}
+    }
+  },
+  "discarded_obstacles": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["obstacle_id", "justification"],
+      "properties": {
+        "obstacle_id": {"$ref": "#/$defs/obstacle_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  },
+  "discarded_countermeasures": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["countermeasure_id", "justification"],
+      "properties": {
+        "countermeasure_id": {"$ref": "#/$defs/countermeasure_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  },
+  "redundancy_resolutions": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["ids", "action", "justification"],
+      "properties": {
+        "ids": {
+          "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+          "items": {"anyOf": [{"$ref": "#/$defs/obstacle_id"}, {"$ref": "#/$defs/countermeasure_id"}, {"$ref": "#/$defs/policy_id"}]}
+        },
+        "action": {"enum": ["merged", "kept"]},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  }
+},
+"$defs": {
+  "policy_id": {"type": "string", "pattern": "^POL-[0-9]{2,}$"},
+  "countermeasure_id": {"type": "string", "pattern": "^CM-[0-9]{2,}$"},
+  "obstacle_id": {"type": "string", "pattern": "^OBS-[0-9]{2,}$"},
+  "id_list": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+  "assembly_tradeoff": {
+    "type": "object",
+    "required": ["description", "positive_effects", "negative_effects", "affected_scenario_ids", "origin"],
+    "oneOf": [
+      {
+        "properties": {"origin": {"const": "priority_conflict"}},
+        "required": ["interaction_id", "removed_tactic_id"]
+      },
+      {
+        "properties": {"origin": {"const": "tradeoff_point"}},
+        "required": ["tradeoff_point_id", "favored_tactic_id"]
+      }
+    ],
+    "properties": {
+      "id": {"type": "string", "minLength": 1},
+      "description": {"type": "string", "pattern": "\\S"},
+      "positive_effects": {"$ref": "#/$defs/id_list", "minItems": 1},
+      "negative_effects": {"$ref": "#/$defs/id_list", "minItems": 1},
+      "affected_scenario_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
+      "tradeoff_point_id": {"type": "string", "pattern": "^TP-[0-9]{2,}$"},
+      "interaction_id": {"type": "string", "minLength": 1},
+      "favored_tactic_id": {"type": "string", "minLength": 1},
+      "removed_tactic_id": {"type": "string", "minLength": 1}
+    }
+  }
+},
+"if": {
+  "properties": {"tactics": {"contains": {"type": "object", "required": ["candidate_origin"]}}}
+},
+"then": {
+  "properties": {"alternatives": {"items": {"required": ["covered_obstacle_ids"]}}}
+}
+}

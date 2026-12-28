@@ -91,6 +91,8 @@ RECORD_INSTRUCTIONS = """<!-- KatalIArc managed -->
 Keep the architecture decision record in `.kataliarc/`. Preserve the links between records and their sources, along with the uncertainty labels. Record hypotheses and evidence separately. Distinguish qualitative judgments from verified compliance. Decisions stay provisional when evidence or stakeholder confirmation is missing.
 """
 COMMON_INSTRUCTIONS = RECORD_INSTRUCTIONS + """
+Pohl records business_needs, critical gaps and architect estimates of difficulty. The client confirms priorities. Toulmin reads change_request first and records obstacles, countermeasures and policies. Run kataliarc toulmin analyze before kataliarc toulmin assemble. Walton checks trade-offs using the selected questions.
+
 Use the installed methodology guides to carry out the requested phase. Apply `kataliarc-pohl` for elicitation and the utility tree, `kataliarc-toulmin` for architectural design and argumentation, and `kataliarc-walton` to answer the critical questions the kit selects for Toulmin's arguments.
 """
 ADAPTERS: dict[str, type[BaseAdapter]] = {}

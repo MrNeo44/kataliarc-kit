@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,12 @@ def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     prepare_analysis(root)
     tactics_path = root / "tactics.json"
     tactics = json.loads(tactics_path.read_text(encoding="utf-8"))
+    hypotheses = {
+        "obstacles": [{"id": "OBS-01", "scenario_id": "QA-01"}],
+        "countermeasures": [{"id": "CM-01", "obstacle_id": "OBS-01", "strategy": "mitigate"}],
+        "policies": [{"id": "POL-01", "countermeasure_id": "CM-01"}],
+    }
+    (root / "policies.json").write_text(json.dumps(hypotheses), encoding="utf-8")
     tactics["tactics"][0]["satisfies_policy_ids"] = ["POL-01"]
     tactics["tactics"].append({"id": "T-02", "name": "A hypothetical unchosen tactic"})
     tactics["adr_assessments"] = [
@@ -123,7 +130,8 @@ def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     (root / "policy-matches.json").write_text(json.dumps(report), encoding="utf-8")
 
     version = create_proposals(root)[0]["current_version"]
-    assert "policy-matches.json" in version["source_artifacts"]
+    assert {"policy-matches.json", "policies.json"} <= set(version["source_artifacts"])
+    assert version["sections"]["evidence_and_references"]["design_hypotheses"] == hypotheses
     sections = version["sections"]
     assert [item["id"] for item in sections["selected_tactics"]] == ["T-01"]
     refs = sections["evidence_and_references"]["historical_adr_refs"]
@@ -320,7 +328,11 @@ def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(
     evidence = {"evidence_status": "inferencia/hipótesis", "provenance": "agent"}
     (root / "policies.json").write_text(json.dumps({
         "obstacles": [{"id": "OBS-01", "scenario_id": "QA-01", "description": "A replica fails.", **evidence}],
-        "policies": [{"id": "POL-01", "obstacle_id": "OBS-01", "description": "A healthy replica takes over.", **evidence}],
+        "countermeasures": [{
+            "id": "CM-01", "obstacle_id": "OBS-01", "strategy": "reduce",
+            "description": "Limit the duration of the interruption.", **evidence,
+        }],
+        "policies": [{"id": "POL-01", "countermeasure_id": "CM-01", "description": "A healthy replica takes over.", **evidence}],
     }), encoding="utf-8")
     # Create a second valid proposal with a remote-like accepted state without making an API request.
     second = create_proposals(root)[0]
@@ -372,3 +384,99 @@ def test_remote_index_retry_finds_existing_stable_index_key_without_duplicate_up
     result = adapter.index_accepted_adr(filename="ADR-001.md", document="Accepted ADR", attributes={"index_key": index_key})
     assert result["file_id"] == "file-existing"
     assert len(calls) == 1
+
+
+def test_problem_statement_links_measures_to_retained_obstacles_and_reads_legacy(tmp_path, monkeypatch):
+    from kataliarc.adr import render_markdown
+    from jsonschema import Draft202012Validator
+
+    root = initialize(tmp_path, monkeypatch)
+    prepare_analysis(root)
+    context = cli.load_json(root / "context.json")
+    scenario = context["quality_scenarios"][0]
+    scenario["response_measure"] = {"metric": "recovery", "value": 30, "unit": "s"}
+    (root / "context.json").write_text(json.dumps(context))
+    obstacles = [{"id": oid, "scenario_id": scenario["id"]} for oid in ("OBS-01", "OBS-02")]
+    (root / "policies.json").write_text(json.dumps({"obstacles": obstacles, "countermeasures": [], "policies": []}))
+    tactics = cli.load_json(root / "tactics.json")
+    tactics["discarded_obstacles"] = [{"obstacle_id": "OBS-02", "justification": "Duplicate cause."}]
+    (root / "tactics.json").write_text(json.dumps(tactics))
+    [record] = create_proposals(root)
+    sections = record["current_version"]["sections"]
+    assert sections["problem_statement"] == [{
+        "scenario_id": scenario["id"], "description": scenario["description"],
+        "response_measure": scenario["response_measure"], "obstacles": [obstacles[0]],
+    }]
+    assert "architectural_problem" not in sections
+    schema = Draft202012Validator(cli.load_json(root / "schemas/adr.schema.json"))
+    schema.validate(record)
+    for version in [record["current_version"], *record["versions"]]:
+        version["sections"].pop("problem_statement", None)
+        version["sections"]["architectural_problem"] = "Legacy recovery problem"
+    (root / "decisions/ADR-001.json").write_text(json.dumps(record))
+    legacy = load_adr(root, "ADR-001")
+    validate_record(legacy)
+    schema.validate(legacy)
+    assert "Legacy recovery problem" in render_markdown(legacy)
+
+
+@pytest.mark.parametrize("cause", ["missing_information", "missing_knowledge", "search_gap", "no_feasible_solution", None])
+def test_change_request_reaches_design_and_only_missing_information_reaches_pohl(
+    tmp_path, monkeypatch, cause,
+):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    note = "Confirm the client's recovery target."
+    args = ["kataliarc", "decide", "--request-changes", "ADR-001", "--note", note]
+    if cause:
+        args.extend(["--cause", cause])
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 0
+    expected = {"adr_id": "ADR-001", "version": 1, "note": note, "cause": cause}
+    assert load_adr(root, "ADR-001")["history"][-1]["cause"] == cause
+
+    prompts = []
+
+    def capture(self, agent, prompt, cwd):
+        prompts.append(prompt)
+        return cli.AgentResult(0)
+
+    monkeypatch.setattr(cli.AgentProvider, "run", capture)
+    assert cli.run_stage("elicit", True) == 0
+    if cause == "missing_information":
+        assert json.dumps(expected, ensure_ascii=False) in prompts[0]
+    else:
+        assert note not in prompts[0]
+    assert cli.run_stage("design", True, rag_enabled=False, ask_user=False) == 0
+    assert json.loads((root / "toulmin-input.json").read_text())["change_request"] == expected
+    assert "change_request" in prompts[1] and "tactics.md" in prompts[1]
+    assert "no candidates in the catalog, ADRs, or experience" in prompts[1] or "candidatas en el catálogo, los ADR ni la experiencia" in prompts[1]
+
+    create_proposals(root)
+    assert cli.run_stage("design", True, rag_enabled=False, ask_user=False) == 0
+    assert "change_request" not in json.loads((root / "toulmin-input.json").read_text())
+
+
+def test_warning_compares_the_last_two_requests_across_versions(tmp_path, monkeypatch, capsys):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    for cause, warning in [
+        ("search_gap", False), ("search_gap", True), ("missing_knowledge", False),
+        (None, False), (None, False), ("missing_knowledge", False),
+    ]:
+        assert cli.decide_action(request_changes="ADR-001", note="Revisit recovery", cause=cause) == 0
+        assert ("Investigate the cause" in capsys.readouterr().err) == warning
+        create_proposals(root)
+    assert load_adr(root, "ADR-001")["current_version"]["version"] == 7
+
+
+def test_change_request_requires_feedback_and_restricts_cause(tmp_path, monkeypatch, capsys):
+    root = initialize(tmp_path, monkeypatch)
+    create_one(root)
+    assert cli.decide_action(request_changes="ADR-001", cause="search_gap", note="  ") == 2
+    assert "--note" in capsys.readouterr().err
+    assert cli.decide_action(accept="ADR-001", cause="search_gap") == 2
+    assert cli.decide_action(request_changes="ADR-001", cause="unknown", note="Review") == 2
+    assert load_adr(root, "ADR-001")["status"] == "PROPOSED"

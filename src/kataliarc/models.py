@@ -5,7 +5,7 @@ from typing import Literal, Optional
 
 Priority = Literal["A", "M", "B", "pendiente"]
 EvidenceStatus = Literal["documentada", "inferencia/hipótesis", "desconocida"]
-SOURCE_LIST_FIELDS = ("business_problems", "business_goals", "business_requirements", "constraints")
+SOURCE_LIST_FIELDS = ("business_needs", "business_goals", "business_requirements", "constraints")
 
 
 @dataclass
@@ -19,6 +19,7 @@ class QualityScenario:
     missing_information: list[str] = field(default_factory=list)
     mandatory: bool = False
     source_refs: list[str] = field(default_factory=list)
+    difficulty: Priority = "pendiente"
 
 
 @dataclass
@@ -42,8 +43,14 @@ class DecisionOutcome:
     rationale: str = ""
 
 
+def check_context_fields(context: dict) -> None:
+    if isinstance(context, dict) and "business_problems" in context:
+        raise ValueError("context.json: rename business_problems to business_needs and keep the source IDs.")
+
+
 def source_records(context: dict) -> Iterator[tuple[str, dict]]:
     """Yield structured source records and their paths, including the singleton context."""
+    check_context_fields(context)
     for name in SOURCE_LIST_FIELDS:
         entries = context.get(name, [])
         if isinstance(entries, list):

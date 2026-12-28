@@ -3,6 +3,8 @@
 from collections import defaultdict
 from itertools import product
 
+from .policies import policy_paths
+
 
 _PRIORITIES = {"A": 3, "M": 2, "B": 1}
 _MANDATORY = 4
@@ -64,23 +66,25 @@ def _resolve_combination(assignments, conflicts, ranks):
             pending.append((remaining, losses + ((interaction_id, favored, removed),)))
 
 
-def assemble_alternatives(tactics: dict, hypotheses: dict, scenarios: list[dict]) -> tuple[list[dict], list[dict]]:
+def assemble_alternatives(
+    tactics: dict, hypotheses: dict, scenarios: list[dict], analysis: dict,
+) -> tuple[list[dict], list[dict]]:
     """Build all variants from validated policies and supported candidate tactics."""
     candidates = defaultdict(set)
     tactic_scenarios = defaultdict(set)
     obstacle_scenarios = {item["id"]: item["scenario_id"] for item in hypotheses["obstacles"]}
-    policy_obstacles = {item["id"]: item["obstacle_id"] for item in hypotheses["policies"]}
+    paths = policy_paths(hypotheses)
     for tactic in tactics["tactics"]:
         for policy_id in tactic.get("satisfies_policy_ids", []):
             tactic_id = tactic["id"]
             candidates[policy_id].add(tactic_id)
-            tactic_scenarios[tactic_id].add(obstacle_scenarios[policy_obstacles[policy_id]])
+            tactic_scenarios[tactic_id].add(paths[policy_id]["scenario_id"])
     if not candidates:
         return [], []
     scenario_ranks = {scenario["id"]: _scenario_rank(scenario) for scenario in scenarios}
     ranks = {tactic: max(scenario_ranks[sid] for sid in ids) for tactic, ids in tactic_scenarios.items()}
     conflicts = _unmitigated_conflicts(tactics.get("tactic_interactions", []), set(ranks))
-    retained_obstacles = {policy_obstacles[policy_id] for policy_id in candidates}
+    retained_obstacles = {paths[policy_id]["obstacle_id"] for policy_id in candidates}
     policies = sorted(candidates)
 
     alternatives = {}
@@ -100,28 +104,47 @@ def assemble_alternatives(tactics: dict, hypotheses: dict, scenarios: list[dict]
             _, tradeoffs = alternatives.setdefault(members, (remaining, {}))
             tradeoffs.update(dict.fromkeys(losses))
 
+    points = {point["tactic_id"]: point for point in analysis["tradeoff_points"]}
     assembled = []
     for index, (members, (assignments, losses)) in enumerate(sorted(alternatives.items()), start=1):
-        covered = {policy_obstacles[policy_id] for policy_id in assignments}
+        covered = {paths[policy_id]["obstacle_id"] for policy_id in assignments}
+        tradeoffs = [
+            {
+                "description": f"Kept {favored} and removed {removed} to resolve {interaction_id}.",
+                "positive_effects": sorted(tactic_scenarios[favored]),
+                "negative_effects": sorted(tactic_scenarios[removed]),
+                "affected_scenario_ids": sorted(tactic_scenarios[favored] | tactic_scenarios[removed]),
+                "origin": "priority_conflict",
+                "interaction_id": interaction_id,
+                "favored_tactic_id": favored,
+                "removed_tactic_id": removed,
+            }
+            for interaction_id, favored, removed in losses
+        ]
+        for tactic_id in members:
+            if tactic_id not in points:
+                continue
+            point = points[tactic_id]
+            positive = point["favored_scenario_ids"]
+            harmed = point["harmed_scenario_ids"]
+            tradeoffs.append({
+                "description": " ".join(point["reasons"]),
+                "positive_effects": positive,
+                "negative_effects": harmed,
+                "affected_scenario_ids": sorted(set(positive) | set(harmed)),
+                "origin": "tradeoff_point",
+                "tradeoff_point_id": point["id"],
+                "favored_tactic_id": tactic_id,
+            })
+        for number, tradeoff in enumerate(tradeoffs, start=1):
+            tradeoff["id"] = f"ALT-{index:02d}-TO-{number:02d}"
         assembled.append({
             "id": f"ALT-{index:02d}",
             "tactic_ids": list(members),
             "policy_assignments": assignments,
             "covered_obstacle_ids": sorted(covered),
+            "covered_countermeasure_ids": sorted({paths[key]["countermeasure_id"] for key in assignments}),
             "uncovered_scenario_ids": sorted({obstacle_scenarios[item] for item in retained_obstacles - covered}),
-            "tradeoffs": [
-                {
-                    "id": f"ALT-{index:02d}-TO-{number:02d}",
-                    "description": f"Kept {favored} and removed {removed} to resolve {interaction_id}.",
-                    "positive_effects": sorted(tactic_scenarios[favored]),
-                    "negative_effects": sorted(tactic_scenarios[removed]),
-                    "affected_scenario_ids": sorted(tactic_scenarios[favored] | tactic_scenarios[removed]),
-                    "origin": "priority_conflict",
-                    "interaction_id": interaction_id,
-                    "favored_tactic_id": favored,
-                    "removed_tactic_id": removed,
-                }
-                for number, (interaction_id, favored, removed) in enumerate(losses, start=1)
-            ],
+            "tradeoffs": tradeoffs,
         })
     return assembled, [item for _, item in sorted(discarded.items())]

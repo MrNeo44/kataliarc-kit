@@ -6,7 +6,7 @@
   "modeling_guidance": [
     "Treat this file as the domain vocabulary, not as proof that every concept must have a separate JSON artifact.",
     "A relationship's cardinality is stated only when known; do not infer one from an ambiguous drawing or absent data.",
-    "Keep traceability between business goals, requirements, the architectural problem, quality scenarios, alternatives, assessments, and decisions.",
+    "Keep traceability between business goals, requirements, quality scenarios, alternatives, assessments, and decisions.",
     "Record provenance and distinguish documented evidence, inference or hypothesis, and unknown information.",
     "Distinguish qualitative criterion judgments from verified compliance with a scenario response measure.",
     "Do not infer client priorities. A stakeholder representative must confirm priority values.",
@@ -65,8 +65,8 @@
         "role": "string"
       }
     },
-    "BusinessProblem": {
-      "description": "The business or user problem that motivates the architecture work.",
+    "BusinessNeed": {
+      "description": "The business or user need that motivates the architecture work.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -93,7 +93,7 @@
       }
     },
     "BusinessRequirement": {
-      "description": "A business-level need or obligation that informs the architectural problem.",
+      "description": "A business-level need or obligation that can shape an architectural driver.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -104,15 +104,6 @@
         "assumption": "string",
         "risk": "string",
         "impact": "string"
-      }
-    },
-    "ArchitecturalProblem": {
-      "description": "The architecture problem to solve, derived from business context and drivers.",
-      "attributes": {
-        "id": "string",
-        "description": "string",
-        "missing_information": "string[]",
-        "assumptions": "string[]"
       }
     },
     "ArchitecturalContext": {
@@ -152,15 +143,15 @@
       }
     },
     "QualityScenario": {
-      "description": "A measurable scenario that makes a quality concern actionable.",
+      "description": "The client representative confirms priority. The architect estimates difficulty to guide T1 exploration.",
       "attributes": {
         "id": "string",
         "stimulus": "string",
         "environment": "string",
         "response": "string",
         "response_measure": "string or {metric, operator, value, unit}",
-        "importance": "priority or unknown",
-        "difficulty": "priority or unknown",
+        "difficulty": "A | M | B | pendiente",
+        "priority": "priority or unknown",
         "acceptance_criteria": "string",
         "known_context": "string[]",
         "missing_information": "string[]",
@@ -175,7 +166,7 @@
       }
     },
     "Obstacle": {
-      "description": "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies.",
+      "description": "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). One or more countermeasures address each obstacle.",
       "attributes": {
         "id": "string",
         "scenario_id": "string",
@@ -184,11 +175,22 @@
         "provenance": "string"
       }
     },
+    "Countermeasure": {
+      "description": "A design response that prevents an obstacle, reduces its likelihood or mitigates its effects.",
+      "attributes": {
+        "id": "CM-NN",
+        "obstacle_id": "string",
+        "strategy": "prevent | reduce | mitigate",
+        "description": "string",
+        "evidence_status": "evidence_status",
+        "provenance": "string"
+      }
+    },
     "ArchitecturalPolicy": {
-      "description": "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions.",
+      "description": "The characteristics a solution needs to satisfy a countermeasure. A policy names no tactic.",
       "attributes": {
         "id": "string",
-        "obstacle_id": "string",
+        "countermeasure_id": "string",
         "description": "string",
         "evidence_status": "evidence_status",
         "provenance": "string"
@@ -198,8 +200,10 @@
       "description": "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded.",
       "attributes": {
         "id": "string",
-        "policy_id": "string",
+        "scenario_id": "string",
         "obstacle_id": "string",
+        "countermeasure_id": "string",
+        "policy_id": "string",
         "tactic_id": "string",
         "score": "number",
         "rank": "integer",
@@ -211,6 +215,9 @@
       "description": "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded.",
       "attributes": {
         "id": "string",
+        "scenario_id": "string",
+        "obstacle_id": "string",
+        "countermeasure_id": "string",
         "policy_id": "string",
         "evidence_id": "string",
         "score": "number",
@@ -267,14 +274,34 @@
       }
     },
     "ArchitecturalTactic": {
-      "description": "A design decision that influences a quality attribute through a stated mechanism. Every design decision proposed by Toulmin is expressed as a tactic.",
+      "description": "A design decision that affects a quality attribute. Policy search uses the mechanism field.",
       "attributes": {
         "id": "string",
         "name": "string",
         "mechanism": "string",
         "target_attributes": "string[]",
         "conditions": "string[]",
-        "source_refs": "string[]"
+        "source_refs": "string[]",
+        "harms": "object[] with scenario_id and reason"
+      }
+    },
+    "SensitivityPoint": {
+      "description": "The sole retained tactic that covers a given obstacle for a scenario.",
+      "attributes": {
+        "id": "SP-NN",
+        "tactic_id": "string",
+        "scenario_id": "string",
+        "obstacle_ids": "string[]"
+      }
+    },
+    "TradeOffPoint": {
+      "description": "A retained tactic that supports one scenario and harms another.",
+      "attributes": {
+        "id": "TP-NN",
+        "tactic_id": "string",
+        "favored_scenario_ids": "string[]",
+        "harmed_scenario_ids": "string[]",
+        "reasons": "string[]"
       }
     },
     "ExpertHeuristic": {
@@ -305,7 +332,6 @@
         "id": "string",
         "tactic_ids": "string[]",
         "kind": "string",
-        "mechanism": "string",
         "positive_effects": "string[]",
         "negative_effects": "string[]",
         "conditions": "string[]",
@@ -315,7 +341,7 @@
       }
     },
     "ArchitecturalAlternative": {
-      "description": "A candidate architecture assembled from tactics, one tactic for each policy it uses.",
+      "description": "A candidate architecture with one tactic per policy it uses.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -325,7 +351,8 @@
         "covered_obstacle_ids": "string[]",
         "policy_assignments": "object mapping each used policy ID to its tactic ID",
         "uncovered_scenario_ids": "string[]",
-        "tradeoffs": "TradeOff[]"
+        "tradeoffs": "TradeOff[]",
+        "covered_countermeasure_ids": "string[]"
       }
     },
     "DiscardedAlternative": {
@@ -361,9 +388,9 @@
         "affected_scenario_ids": "string[]",
         "decision_id": "string",
         "property": "string",
-        "positive_effects": "object[] or scenario ID strings for priority_conflict",
-        "negative_effects": "object[] or scenario ID strings for priority_conflict",
-        "origin": "priority_conflict for a trade-off generated during assembly",
+        "positive_effects": "object[] or scenario ID strings for generated trade-offs",
+        "negative_effects": "object[] or scenario ID strings for generated trade-offs",
+        "origin": "priority_conflict or tradeoff_point",
         "interaction_id": "string",
         "favored_tactic_id": "string",
         "removed_tactic_id": "string",
@@ -371,7 +398,8 @@
         "business_priorities": "object[]",
         "assumptions": "string[]",
         "evidence": "object[]",
-        "mitigations": "string[]"
+        "mitigations": "string[]",
+        "tradeoff_point_id": "string"
       }
     },
     "ScenarioAssessment": {
@@ -461,7 +489,7 @@
     "ADRContent": {
       "description": "Structured decision content linking context, arguments, critical-question answers, and their calculated outcomes.",
       "attributes": {
-        "architectural_problem": "string or object",
+        "problem_statement": "object[]",
         "business_context_and_objectives": "object",
         "quality_scenarios": "QualityScenario[]",
         "constraints": "ArchitecturalConstraint[]",
@@ -518,49 +546,25 @@
   "relationships": [
     {
       "from": "Stakeholder",
-      "to": "BusinessProblem",
+      "to": "BusinessNeed",
       "name": "provides_or_is_affected_by",
       "cardinality": {
         "stakeholder": "1..*",
-        "business_problem": "0..*"
+        "business_need": "0..*"
       },
-      "meaning": "Stakeholders provide context about or are affected by business problems."
+      "meaning": "Stakeholders provide context about or are affected by business needs."
     },
     {
-      "from": "BusinessProblem",
+      "from": "BusinessNeed",
       "to": "BusinessGoal",
       "name": "motivates",
-      "meaning": "A business problem motivates one or more business goals."
+      "meaning": "A business need motivates one or more business goals."
     },
     {
       "from": "BusinessGoal",
       "to": "BusinessRequirement",
       "name": "informs",
       "meaning": "Goals inform business requirements."
-    },
-    {
-      "from": "BusinessRequirement",
-      "to": "ArchitecturalProblem",
-      "name": "contributes_to",
-      "meaning": "Requirements contribute to framing the architectural problem."
-    },
-    {
-      "from": "ArchitecturalProblem",
-      "to": "ArchitecturalContext",
-      "name": "is_understood_in",
-      "meaning": "The problem is considered in its system and team context."
-    },
-    {
-      "from": "ArchitecturalProblem",
-      "to": "ArchitecturalConstraint",
-      "name": "is_limited_by",
-      "meaning": "Constraints restrict acceptable solutions."
-    },
-    {
-      "from": "ArchitecturalProblem",
-      "to": "ArchitecturalDriver",
-      "name": "is_influenced_by",
-      "meaning": "Drivers shape the architectural response."
     },
     {
       "from": "ArchitecturalDriver",
@@ -578,49 +582,74 @@
       "from": "QualityScenario",
       "to": "Obstacle",
       "name": "threatened_by",
-      "cardinality": {"quality_scenario": "1", "obstacle": "1..*"},
+      "cardinality": {
+        "quality_scenario": "1",
+        "obstacle": "1..*"
+      },
       "meaning": "Toulmin identifies conditions that could prevent the response measure of a non-blocked scenario from being met."
     },
     {
       "from": "Obstacle",
-      "to": "ArchitecturalPolicy",
+      "to": "Countermeasure",
       "name": "resolved_by",
-      "cardinality": {"obstacle": "1", "architectural_policy": "1..*"},
-      "meaning": "Each architectural policy describes an alternative way to remove its obstacle."
+      "cardinality": {"obstacle": "1", "countermeasure": "1..*"},
+      "meaning": "Countermeasures describe different ways to address an obstacle."
+    },
+    {
+      "from": "Countermeasure",
+      "to": "ArchitecturalPolicy",
+      "name": "refined_into",
+      "cardinality": {"countermeasure": "1", "architectural_policy": "1..*"},
+      "meaning": "Policies state the characteristics needed to fulfil a countermeasure."
     },
     {
       "from": "ArchitecturalPolicy",
       "to": "PolicyMatch",
       "name": "has_match",
-      "cardinality": {"architectural_policy": "1", "policy_match": "1..*"},
+      "cardinality": {
+        "architectural_policy": "1",
+        "policy_match": "1..*"
+      },
       "meaning": "When matching produces candidates, each match records an association within the policy's cutoff."
     },
     {
       "from": "PolicyMatch",
       "to": "ArchitecturalTactic",
       "name": "points_to",
-      "cardinality": {"policy_match": "0..*", "architectural_tactic": "1"},
+      "cardinality": {
+        "policy_match": "0..*",
+        "architectural_tactic": "1"
+      },
       "meaning": "Each match refers to one catalog tactic."
     },
     {
       "from": "ArchitecturalPolicy",
       "to": "ADRMatch",
       "name": "has_adr_match",
-      "cardinality": {"architectural_policy": "1", "adr_match": "0..*"},
+      "cardinality": {
+        "architectural_policy": "1",
+        "adr_match": "0..*"
+      },
       "meaning": "A policy query records the ranked historical ADR fragments and which passed the cutoff."
     },
     {
       "from": "ADRMatch",
       "to": "ExplicitArchitecturalKnowledge",
       "name": "points_to",
-      "cardinality": {"adr_match": "0..*", "explicit_architectural_knowledge": "1"},
+      "cardinality": {
+        "adr_match": "0..*",
+        "explicit_architectural_knowledge": "1"
+      },
       "meaning": "A match identifies a historical ADR fragment by its evidence ID."
     },
     {
       "from": "ArchitecturalPolicy",
       "to": "ArchitecturalTactic",
       "name": "satisfied_by",
-      "cardinality": {"architectural_policy": "0..*", "architectural_tactic": "0..*"},
+      "cardinality": {
+        "architectural_policy": "0..*",
+        "architectural_tactic": "0..*"
+      },
       "meaning": "Several tactics may satisfy a policy; each alternative uses one tactic per policy."
     },
     {
@@ -628,12 +657,6 @@
       "to": "QualityScenario",
       "name": "indexes_by_id",
       "meaning": "The utility tree groups scenario IDs under quality attributes without copying scenario content."
-    },
-    {
-      "from": "ArchitecturalKnowledge",
-      "to": "ArchitecturalProblem",
-      "name": "may_inform",
-      "meaning": "Knowledge may inform reasoning; current applicability must be argued, not assumed."
     },
     {
       "from": "ExplicitArchitecturalKnowledge",
@@ -684,6 +707,30 @@
       "meaning": "Interactions record affected scenarios and consequences."
     },
     {
+      "from": "SensitivityPoint",
+      "to": "ArchitecturalTactic",
+      "name": "marks",
+      "meaning": "The point identifies a tactic with unique coverage of an obstacle."
+    },
+    {
+      "from": "SensitivityPoint",
+      "to": "QualityScenario",
+      "name": "depends_for",
+      "meaning": "The scenario depends on the marked tactic for the recorded obstacles."
+    },
+    {
+      "from": "TradeOffPoint",
+      "to": "ArchitecturalTactic",
+      "name": "marks",
+      "meaning": "The point identifies a tactic that favors and may harm different scenarios."
+    },
+    {
+      "from": "TradeOffPoint",
+      "to": "QualityScenario",
+      "name": "favors_and_harms",
+      "meaning": "The point records which scenarios the tactic covers and which it may worsen."
+    },
+    {
       "from": "ArchitecturalAlternative",
       "to": "ArchitecturalTactic",
       "name": "uses",
@@ -711,7 +758,7 @@
       "from": "ArchitecturalAlternative",
       "to": "TradeOff",
       "name": "has_tradeoff",
-      "meaning": "An alternative records the trade-offs of removing tactics during assembly with origin priority_conflict."
+      "meaning": "An alternative records priority conflicts and trade-off points in its member tactics."
     },
     {
       "from": "ArchitecturalDecision",
@@ -799,12 +846,6 @@
     },
     {
       "from": "ScenarioAssessment",
-      "to": "ArchitecturalAlternative",
-      "name": "assesses_alternative",
-      "meaning": "Each assessment refers to exactly one alternative and one scenario."
-    },
-    {
-      "from": "ScenarioAssessment",
       "to": "ArgumentAssessment",
       "name": "contains",
       "meaning": "Each scenario assessment evaluates the applicable arguments."
@@ -819,7 +860,10 @@
       "from": "ArgumentAssessment",
       "to": "ArgumentationScheme",
       "name": "applies_schemes",
-      "cardinality": {"argument_assessment": "0..*", "argumentation_scheme": "1..*"},
+      "cardinality": {
+        "argument_assessment": "0..*",
+        "argumentation_scheme": "1..*"
+      },
       "meaning": "Each argument assessment applies the schemes selected by the kit."
     },
     {
@@ -839,6 +883,54 @@
       "to": "AlternativeEvaluationResult",
       "name": "preserves_outcomes",
       "meaning": "A proposed ADR records the calculated action and applied rule for each alternative."
+    },
+    {
+      "from": "BusinessRequirement",
+      "to": "ArchitecturalDriver",
+      "name": "contributes_to",
+      "meaning": "Requirements shape the drivers for design."
+    },
+    {
+      "from": "ArchitecturalContext",
+      "to": "QualityScenario",
+      "name": "conditions",
+      "meaning": "Context determines the conditions of a scenario."
+    },
+    {
+      "from": "ArchitecturalConstraint",
+      "to": "ArchitecturalAlternative",
+      "name": "limits",
+      "meaning": "Constraints restrict acceptable alternatives."
+    },
+    {
+      "from": "ArchitecturalKnowledge",
+      "to": "ArchitecturalTactic",
+      "name": "may_inform",
+      "meaning": "Knowledge can guide tactic selection."
+    },
+    {
+      "from": "ArchitecturalArgument",
+      "to": "ArchitecturalTactic",
+      "name": "justifies",
+      "meaning": "An argument explains why a tactic applies."
+    },
+    {
+      "from": "ArchitecturalArgument",
+      "to": "QualityScenario",
+      "name": "argues_for",
+      "meaning": "The claim concerns a scenario response."
+    },
+    {
+      "from": "DiscardedAlternative",
+      "to": "ArchitecturalTactic",
+      "name": "combined",
+      "meaning": "A discarded combination preserves its member tactics."
+    },
+    {
+      "from": "DiscardedAlternative",
+      "to": "TacticInteraction",
+      "name": "discarded_by",
+      "meaning": "The interaction explains the discard."
     }
   ]
 }

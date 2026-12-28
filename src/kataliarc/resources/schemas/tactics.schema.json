@@ -8,6 +8,17 @@
         "satisfies_policy_ids": ["candidate_origin"]
       },
       "properties": {
+        "harms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scenario_id", "reason"],
+            "properties": {
+              "scenario_id": {"type": "string", "pattern": "\\S"},
+              "reason": {"type": "string", "pattern": "\\S"}
+            }
+          }
+        },
         "satisfies_policy_ids": {
           "type": "array", "minItems": 1, "uniqueItems": true,
           "items": {"$ref": "#/$defs/policy_id"}
@@ -50,12 +61,15 @@
         "covered_obstacle_ids": {
           "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/obstacle_id"}
         },
+        "covered_countermeasure_ids": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/countermeasure_id"}
+        },
         "policy_assignments": {
           "type": "object", "propertyNames": {"$ref": "#/$defs/policy_id"},
           "additionalProperties": {"type": "string", "minLength": 1}
         },
         "uncovered_scenario_ids": {"$ref": "#/$defs/id_list"},
-        "tradeoffs": {"type": "array", "items": {"$ref": "#/$defs/priority_tradeoff"}}
+        "tradeoffs": {"type": "array", "items": {"$ref": "#/$defs/assembly_tradeoff"}}
       }
     }
   },
@@ -114,6 +128,17 @@
       }
     }
   },
+  "discarded_countermeasures": {
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": ["countermeasure_id", "justification"],
+      "properties": {
+        "countermeasure_id": {"$ref": "#/$defs/countermeasure_id"},
+        "justification": {"type": "string", "pattern": "\\S"}
+      }
+    }
+  },
   "redundancy_resolutions": {
     "type": "array",
     "items": {
@@ -122,7 +147,7 @@
       "properties": {
         "ids": {
           "type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
-          "items": {"anyOf": [{"$ref": "#/$defs/obstacle_id"}, {"$ref": "#/$defs/policy_id"}]}
+          "items": {"anyOf": [{"$ref": "#/$defs/obstacle_id"}, {"$ref": "#/$defs/countermeasure_id"}, {"$ref": "#/$defs/policy_id"}]}
         },
         "action": {"enum": ["merged", "kept"]},
         "justification": {"type": "string", "pattern": "\\S"}
@@ -132,18 +157,29 @@
 },
 "$defs": {
   "policy_id": {"type": "string", "pattern": "^POL-[0-9]{2,}$"},
+  "countermeasure_id": {"type": "string", "pattern": "^CM-[0-9]{2,}$"},
   "obstacle_id": {"type": "string", "pattern": "^OBS-[0-9]{2,}$"},
   "id_list": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
-  "priority_tradeoff": {
+  "assembly_tradeoff": {
     "type": "object",
-    "required": ["description", "positive_effects", "negative_effects", "affected_scenario_ids", "origin", "interaction_id", "removed_tactic_id"],
+    "required": ["description", "positive_effects", "negative_effects", "affected_scenario_ids", "origin"],
+    "oneOf": [
+      {
+        "properties": {"origin": {"const": "priority_conflict"}},
+        "required": ["interaction_id", "removed_tactic_id"]
+      },
+      {
+        "properties": {"origin": {"const": "tradeoff_point"}},
+        "required": ["tradeoff_point_id", "favored_tactic_id"]
+      }
+    ],
     "properties": {
       "id": {"type": "string", "minLength": 1},
       "description": {"type": "string", "pattern": "\\S"},
       "positive_effects": {"$ref": "#/$defs/id_list", "minItems": 1},
       "negative_effects": {"$ref": "#/$defs/id_list", "minItems": 1},
       "affected_scenario_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
-      "origin": {"const": "priority_conflict"},
+      "tradeoff_point_id": {"type": "string", "pattern": "^TP-[0-9]{2,}$"},
       "interaction_id": {"type": "string", "minLength": 1},
       "favored_tactic_id": {"type": "string", "minLength": 1},
       "removed_tactic_id": {"type": "string", "minLength": 1}

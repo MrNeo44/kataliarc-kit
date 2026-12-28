@@ -15,13 +15,14 @@ from jsonschema import Draft202012Validator
 from .adapters import ADAPTERS, get_adapter
 from .assembly import DEFAULT_ALTERNATIVES_WARNING, assemble_alternatives
 from .catalog_search import policy_settings
-from .policies import policies_path, validate_policies, validate_policy_coverage
+from .policies import load_policies, policies_path, validate_policies, validate_policy_coverage
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
 from .models import (
     SOURCE_LIST_FIELDS,
     blocked_scenarios,
+    check_context_fields,
     source_records,
 )
 from .toulmin import (
@@ -32,8 +33,10 @@ from .toulmin import (
     collect_scenarios,
     write_managed_json,
 )
+from .tradeoff_analysis import analyze_tradeoffs
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_rag_settings
 from .adr import (
+    CHANGE_CAUSES,
     approval_history as get_approval_history,
     create_proposals,
     index_document_text,
@@ -41,6 +44,8 @@ from .adr import (
     load_adr,
     markdown_path as adr_markdown_path,
     metadata_for as adr_metadata,
+    pending_change_request,
+    repeated_change_cause,
     transition as transition_adr,
     update_indexing,
     validate_record as validate_adr_record,
@@ -51,7 +56,7 @@ import hashlib
 ROOT = Path.cwd()
 DATA = ROOT / ".kataliarc"
 FILES: dict[str, Any] = {
-    "context.json": {"business_goals": [], "business_requirements": [], "constraints": [], "quality_attributes": [], "quality_scenarios": [], "references": []},
+    "context.json": {"business_needs": [], "business_goals": [], "business_requirements": [], "constraints": [], "quality_attributes": [], "quality_scenarios": [], "references": []},
     "utility-tree.json": {"quality_attributes": []},
     "tactics.json": {"scenario_arguments": [], "tactics": [], "tactic_interactions": [], "alternatives": []},
     "evaluation.json": {"schemes_version": SCHEMES_VERSION, "assessments": []},
@@ -263,7 +268,7 @@ def init(agent: str, project: Optional[Path] = None, *, overwrite: bool = False,
         print("Todo está OK.")
     print(f"Inicialización lista ({len(created)} archivos nuevos o actualizados). Proyecto: {DATA}")
     print("Validación de instalación correcta: rutas y configuración comprobadas.")
-    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|assemble, walton questions|evaluate|decide, decide --help, validate, status")
+    print("Commands: kataliarc pohl elicit|prioritize, toulmin design|match|analyze|assemble, walton questions|evaluate|decide, decide --help, validate, status")
     print(f"Comienza con: kataliarc pohl elicit (proveedor seleccionado: {adapter.label})")
     if show_progress:
         input("Presiona Enter para continuar...")
@@ -278,6 +283,10 @@ def load_json(path: Path) -> Any:
 
 
 def _context_source_errors(context: dict) -> list[str]:
+    try:
+        check_context_fields(context)
+    except ValueError as exc:
+        return [str(exc)]
     schema_path = Path(__file__).resolve().parent / "resources" / "schemas" / "context.schema.json"
     schema = load_json(schema_path)
     properties = schema["properties"]
@@ -289,7 +298,8 @@ def _context_source_errors(context: dict) -> list[str]:
             "quality_scenarios": {
                 "type": "array",
                 "items": {"properties": {
-                    "source_refs": properties["quality_scenarios"]["items"]["properties"]["source_refs"],
+                    key: properties["quality_scenarios"]["items"]["properties"][key]
+                    for key in ("source_refs", "difficulty")
                 }},
             },
         },
@@ -327,7 +337,7 @@ def _load_policy_inputs(path: Path) -> tuple[dict, dict, list[dict], dict]:
         raise ValueError("config.json: expected a JSON object")
     settings = policy_settings(config)
     scenarios, _, _ = collect_scenarios(DATA)
-    hypotheses = load_json(path)
+    hypotheses = load_policies(path)
     errors = validate_policies(hypotheses, scenarios, settings)
     if errors:
         raise ValueError("\n".join(errors))
@@ -346,8 +356,17 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     if not path.exists():
+        config_path = DATA / "config.json"
+        if config_path.is_file():
+            try:
+                config = load_json(config_path)
+                if not isinstance(config, dict):
+                    return ["config.json: expected a JSON object"]
+                policy_settings(config)
+            except ValueError as exc:
+                return [str(exc)]
         covers_hypotheses = any(
-            isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_mechanism_ids" in item)
+            isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_countermeasure_ids" in item or "covered_mechanism_ids" in item)
             for item in tactics.get("alternatives", [])
         )
         origins = (item.get("candidate_origin") for item in tactics.get("tactics", []) if isinstance(item, dict))
@@ -362,9 +381,10 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
             for item in tactics.get("tactics", [])
         )
         if covers_hypotheses or has_policy_origins or has_policy_assignments or {
-            "discarded_mechanisms", "discarded_policies", "discarded_obstacles", "redundancy_resolutions", "discarded_alternatives",
+            "discarded_mechanisms", "discarded_policies", "discarded_countermeasures", "discarded_obstacles",
+            "redundancy_resolutions", "discarded_alternatives",
         }.intersection(tactics) or tactics.get("adr_assessments"):
-            return ["tactics.json: obstacle and policy references require policies.json"]
+            return ["tactics.json: obstacle, countermeasure, and policy references require policies.json"]
         return []
     try:
         _, hypotheses, scenarios, report = _load_policy_inputs(path)
@@ -387,6 +407,8 @@ def validate() -> int:
     if not errors and (DATA / "context.json").exists():
         context = load_json(DATA / "context.json")
         for key in FILES["context.json"]:
+            if key == "business_needs" and key not in context:
+                continue
             if not isinstance(context.get(key), list):
                 errors.append(f"context.json: {key} debe ser una lista")
         if not errors:
@@ -477,13 +499,14 @@ PROMPTS = {
         "Lee .kataliarc/context.md, .kataliarc/context.json y las fuentes relevantes suministradas para el proyecto. "
         "Resuelve con esas fuentes las dudas sobre requisitos que puedas aclarar y registra su procedencia en context.json. "
         "Formula una pregunta concreta para el usuario solo si la duda sigue abierta después de revisar las fuentes. "
-        "Registra las dudas pendientes y su impacto."
+        "Registra las dudas pendientes y su impacto. El arquitecto estima difficulty (A, M, B o pendiente)."
     ),
     "prioritize": "Actualiza la prioridad en context.json solo cuando el cliente la haya confirmado. Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente; si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. No copies descripciones, restricciones ni prioridades. No asignes prioridad A/M/B si no está confirmada.",
     "design": (
         "Lista los escenarios con scenario_readiness blocked y sus IDs de origen en blocked_by. "
         "Exclúyelos del diseño de tácticas y alternativas. Para los demás escenarios, propone tácticas, argumentos Toulmin, "
-        "interacciones. Ejecuta kataliarc toulmin assemble con las tácticas retenidas y documenta las alternativas generadas. "
+        "interacciones y los daños de cada táctica en harms. Ejecuta kataliarc toulmin analyze y luego kataliarc toulmin assemble. "
+        "Documenta las alternativas generadas. "
         "Distingue hipótesis de evidencia y mantén provisional el diseño basado en supuestos."
     ),
     "evaluate": (
@@ -502,13 +525,14 @@ PROMPTS_EN = {
         "Read .kataliarc/context.md, .kataliarc/context.json, and the relevant sources supplied for the project. "
         "Use those sources to resolve requirement gaps wherever possible and cite their provenance in context.json. "
         "Prepare a targeted question for the user only when the gap remains unresolved after reviewing the sources. "
-        "Record open questions and their impact."
+        "Record open questions and their impact. The architect estimates difficulty (A, M, B or pendiente)."
     ),
     "prioritize": "Update scenario priorities in context.json only when the client has confirmed them. Build utility-tree.json as quality-attribute branches containing scenario_ids only; if the legacy format with copied scenarios exists, convert it while preserving IDs and ordering. Do not copy descriptions, constraints, or priorities. Do not assign A/M/B unless confirmed.",
     "design": (
         "List every scenario with scenario_readiness blocked and its blocked_by source IDs. Exclude blocked scenarios from tactic and "
         "alternative design. For the remaining scenarios, propose tactics, Toulmin arguments, and interactions. "
-        "Run kataliarc toulmin assemble with the retained tactics and document the generated alternatives. "
+        "Record harms for each retained tactic. Run kataliarc toulmin analyze and then kataliarc toulmin assemble. "
+        "Document the generated alternatives. "
         "Distinguish hypotheses from evidence and keep design based on assumptions provisional."
     ),
     "evaluate": (
@@ -524,7 +548,7 @@ PROMPTS_EN = {
 }
 ROLE_ACTIONS = {
     "pohl": ("elicit", "prioritize"),
-    "toulmin": ("design", "match", "assemble"),
+    "toulmin": ("design", "match", "analyze", "assemble"),
     "walton": ("questions", "evaluate", "decide"),
 }
 
@@ -691,6 +715,12 @@ def run_stage(
     if not DATA.exists():
         print("No existe .kataliarc/. Ejecuta kataliarc init --agent codex.", file=sys.stderr)
         return 2
+    try:
+        if (DATA / "context.json").is_file():
+            check_context_fields(load_json(DATA / "context.json"))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     if stage == "questions":
         return walton_questions()
     if stage == "decide":
@@ -708,6 +738,17 @@ def run_stage(
             language = "es"
         prompts = PROMPTS_EN if language == "en" else PROMPTS
         prompt = prompts[stage]
+        if stage == "elicit":
+            request = pending_change_request(DATA)
+            if request and request["cause"] == "missing_information":
+                instruction = (
+                    "Read this change_request as reviewer feedback. Check project sources first. "
+                    "Record the resolution or open question and cite the ADR version in context.json."
+                    if language == "en" else
+                    "Lee este change_request como comentario de revisión. Revisa primero las fuentes del proyecto. "
+                    "Registra la respuesta o pregunta abierta y cita la versión del ADR en context.json."
+                )
+                prompt += f"\n\n{instruction}\n{json.dumps(request, ensure_ascii=False)}"
         blocked = {}
         if stage in {"design", "evaluate"}:
             try:
@@ -765,6 +806,10 @@ def run_stage(
                 print(f"{item['scenario_id']} blocked by {', '.join(item['blocked_by'])}.")
             scenarios = input_data["quality_scenarios"]
             if scenarios and all(scenario["scenario_readiness"] == "blocked" for scenario in scenarios):
+                print("All scenarios are blocked. Open questions for Pohl:" if language == "en"
+                      else "Todos los escenarios están bloqueados. Preguntas abiertas para Pohl:")
+                for question in input_data["open_questions"]:
+                    print(f"- {question}")
                 return 0
         provider = AgentProvider()
 
@@ -849,28 +894,64 @@ def toulmin_match(*, rag_enabled: bool = True) -> int:
     return 0
 
 
+def _read_tactics_for_assembly(path: Path, hypotheses: dict, report: dict, scenarios: list[dict]) -> tuple[dict, dict]:
+    tactics = load_json(path)
+    if not isinstance(tactics, dict) or not isinstance(tactics.get("tactics"), list):
+        raise ValueError("tactics.json: expected an object with a tactics array")
+    inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_alternatives")}
+    errors = validate_policy_coverage(inputs, hypotheses, report, scenarios=scenarios)
+    if errors:
+        raise ValueError("\n".join(errors))
+    return tactics, inputs
+
+
+def _verify_analysis_inputs(tactics: dict, hypotheses: dict) -> None:
+    if load_json(DATA / "tactics.json") != tactics or load_policies(policies_path(DATA)) != hypotheses:
+        raise ValueError("tactics.json or policies.json changed during processing. Run kataliarc toulmin analyze again.")
+
+
+def toulmin_analyze() -> int:
+    path = DATA / "tradeoff-analysis.json"
+    try:
+        _, hypotheses, scenarios, report = _load_policy_inputs(policies_path(DATA))
+        tactics, inputs = _read_tactics_for_assembly(DATA / "tactics.json", hypotheses, report, scenarios)
+        analysis = analyze_tradeoffs(inputs, hypotheses)
+        _verify_analysis_inputs(tactics, hypotheses)
+        _save_json(path, analysis)
+    except (OSError, ValueError) as exc:
+        print(f"Could not analyze Toulmin trade-offs: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"Marked {len(analysis['sensitivity_points'])} sensitivity points and "
+        f"{len(analysis['tradeoff_points'])} trade-off points. Saved {path}."
+    )
+    return 0
+
+
 def toulmin_assemble() -> int:
     path = DATA / "tactics.json"
+    analysis_path = DATA / "tradeoff-analysis.json"
+    stale_analysis = "tradeoff-analysis.json is stale. Run kataliarc toulmin analyze before assembling."
     try:
         config, hypotheses, scenarios, report = _load_policy_inputs(policies_path(DATA))
         rag = config.get("rag", {})
         threshold = rag.get("alternatives_warning", DEFAULT_ALTERNATIVES_WARNING) if isinstance(rag, dict) else DEFAULT_ALTERNATIVES_WARNING
         if type(threshold) is not int or threshold < 0:
             raise ValueError("rag.alternatives_warning must be a nonnegative integer")
-        tactics = load_json(path)
-        if not isinstance(tactics, dict) or not isinstance(tactics.get("tactics"), list):
-            raise ValueError("tactics.json: expected an object with a tactics array")
-        inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_alternatives")}
-        errors = validate_policy_coverage(inputs, hypotheses, report)
-        if errors:
-            raise ValueError("\n".join(errors))
-        alternatives, discarded = assemble_alternatives(inputs, hypotheses, scenarios)
+        tactics, inputs = _read_tactics_for_assembly(path, hypotheses, report, scenarios)
+        analysis = analyze_tradeoffs(inputs, hypotheses)
+        if not analysis_path.is_file():
+            raise ValueError("tradeoff-analysis.json is missing. Run kataliarc toulmin analyze before assembling.")
+        if load_json(analysis_path) != analysis:
+            raise ValueError(stale_analysis)
+        alternatives, discarded = assemble_alternatives(inputs, hypotheses, scenarios, analysis)
         output = {**inputs, "alternatives": alternatives, "discarded_alternatives": discarded}
         errors = validate_policy_coverage(output, hypotheses, report, scenarios=scenarios)
         if errors:
             raise ValueError("\n".join(errors))
-        if load_json(path) != tactics:
-            raise ValueError("tactics.json changed during assembly. Run kataliarc toulmin assemble again.")
+        _verify_analysis_inputs(tactics, hypotheses)
+        if load_json(analysis_path) != analysis:
+            raise ValueError(stale_analysis)
         _save_json(path, output)
     except (OSError, ValueError) as exc:
         print(f"Could not assemble Toulmin alternatives: {exc}", file=sys.stderr)
@@ -1061,7 +1142,11 @@ def _supersede_remote(adr_id: str) -> None:
         print(f"Warning: {adr_id} is SUPERSEDED locally, but remote retrieval metadata could not be updated.", file=sys.stderr)
 
 
-def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, reject: Optional[str] = None, request_changes: Optional[str] = None, history: Optional[str] = None, retry_index: Optional[str] = None, actor: Optional[str] = None, note: str = "", supersedes: Optional[str] = None) -> int:
+def decide_action(
+    *, show: Optional[str] = None, accept: Optional[str] = None, reject: Optional[str] = None,
+    request_changes: Optional[str] = None, history: Optional[str] = None, retry_index: Optional[str] = None,
+    actor: Optional[str] = None, note: str = "", cause: Optional[str] = None, supersedes: Optional[str] = None,
+) -> int:
     selected = [("show", show), ("accept", accept), ("reject", reject), ("request changes", request_changes), ("history", history), ("retry index", retry_index)]
     actions = [(name, value) for name, value in selected if value]
     if len(actions) != 1:
@@ -1069,6 +1154,8 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
         return 2
     action, adr_id = actions[0]
     try:
+        if cause is not None and action != "request changes":
+            raise ValueError("--cause requires --request-changes.")
         if action == "show":
             record = load_adr(DATA, adr_id)
             validate_adr_record(record)
@@ -1092,12 +1179,16 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
                 return 0
             return _queue_adr_indexing(adr_id, supersedes=record.get("supersedes"))
         op = {"accept": "accept", "reject": "reject", "request changes": "request-changes"}[action]
-        if op == "request-changes" and not note.strip():
-            raise ValueError("Provide feedback with --note when requesting changes.")
         old_adr = supersedes
         if op == "accept" and old_adr:
             old_adr = old_adr.upper()
-        record = transition_adr(DATA, adr_id, op, actor=_adr_actor(actor), note=note, supersedes=old_adr)
+        record = transition_adr(DATA, adr_id, op, actor=_adr_actor(actor), note=note, cause=cause, supersedes=old_adr)
+        if op == "request-changes" and repeated_change_cause(record):
+            print(
+                f"Warning: the last two change requests for {record['adr_id']} cite {cause}. "
+                "Investigate the cause before redesigning.",
+                file=sys.stderr,
+            )
         print(f"{record['adr_id']} v{record['current_version']['version']}: {record['status']}.")
         if op == "accept":
             return _queue_adr_indexing(adr_id, supersedes=old_adr)
@@ -1108,6 +1199,7 @@ def decide_action(*, show: Optional[str] = None, accept: Optional[str] = None, r
 
 
 _TOULMIN_MATCH_HELP = "Busca tácticas cuyo mecanismo satisface cada política"
+_TOULMIN_ANALYZE_HELP = "Marca los puntos de sensibilidad y trade-off de las tácticas retenidas"
 _TOULMIN_ASSEMBLE_HELP = "Ensambla las combinaciones de tácticas por política"
 _WALTON_QUESTIONS_HELP = "Selecciona las preguntas críticas de cada argumento con las reglas S1–S5"
 
@@ -1126,6 +1218,7 @@ def build_public_help_parser() -> argparse.ArgumentParser:
         ("pohl prioritize", "Organiza prioridades confirmadas"),
         ("toulmin design", "Propone tácticas y alternativas"),
         ("toulmin match", _TOULMIN_MATCH_HELP),
+        ("toulmin analyze", _TOULMIN_ANALYZE_HELP),
         ("toulmin assemble", _TOULMIN_ASSEMBLE_HELP),
         ("walton questions", _WALTON_QUESTIONS_HELP),
         ("walton evaluate", "Responde las preguntas críticas de los argumentos"),
@@ -1182,6 +1275,7 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_argument("--retry-index", metavar="ADR_ID", help="Retry indexing an accepted ADR")
     p.add_argument("--approver", help="Approval actor recorded with acceptance")
     p.add_argument("--note", default="", help="Approval/rejection/revision note")
+    p.add_argument("--cause", choices=CHANGE_CAUSES, help="Reason for requesting changes")
     p.add_argument("--supersedes", help="Accepted ADR ID replaced by the newly accepted ADR")
     for role, actions in ROLE_ACTIONS.items():
         action_summary = "; ".join(f"kataliarc {role} {action}" for action in actions)
@@ -1190,6 +1284,8 @@ def build_parser() -> argparse.ArgumentParser:
         for action in actions:
             if action == "match":
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_MATCH_HELP, description=_TOULMIN_MATCH_HELP)
+            elif action == "analyze":
+                action_parser = role_actions.add_parser(action, help=_TOULMIN_ANALYZE_HELP, description=_TOULMIN_ANALYZE_HELP)
             elif action == "assemble":
                 action_parser = role_actions.add_parser(action, help=_TOULMIN_ASSEMBLE_HELP, description=_TOULMIN_ASSEMBLE_HELP)
             elif action == "questions":
@@ -1244,11 +1340,17 @@ def main() -> None:
         elif args.command == "update":
             result = run_update(Path.home() if args.global_scope else Path.cwd(), dry_run=args.dry_run, yes=args.yes)
         elif args.command == "decide":
-            result = decide_action(show=args.show, accept=args.accept, reject=args.reject, request_changes=args.request_changes, history=args.history, retry_index=args.retry_index, actor=args.approver, note=args.note, supersedes=args.supersedes)
+            result = decide_action(
+                show=args.show, accept=args.accept, reject=args.reject, request_changes=args.request_changes,
+                history=args.history, retry_index=args.retry_index, actor=args.approver, note=args.note,
+                cause=args.cause, supersedes=args.supersedes,
+            )
         elif args.command in ROLE_ACTIONS:
             stage = args.role_action
             if stage == "match":
                 result = toulmin_match(rag_enabled=not args.no_rag)
+            elif stage == "analyze":
+                result = toulmin_analyze()
             elif stage == "assemble":
                 result = toulmin_assemble()
             else:

@@ -5,64 +5,54 @@ flowchart TB
   end
 
   subgraph Pohl[Pohl — elicit and prioritize]
-    P1[Characterize context and business problem]
+    P1[Characterize context and business need]
     P1 --> P2[Identify goals, requirements, constraints, and drivers]
     P2 --> P3[Identify missing information, assumptions, and risks]
     P3 --> PSources[Review supplied sources and record supported resolutions]
     PSources --> P4{Does a gap still need stakeholder input?}
     P4 -- Yes --> P5[Record the unresolved gap and ask a targeted question]
-    P5 --> P6{Can a responsible provisional assessment proceed?}
-    P6 -- No --> P7[Prepare validation actions; issue no architecture recommendation]
-    P7 --> PEnd((Stop pending information))
-    P6 -- Yes --> P8[Record assumptions and their decision impact]
+    P5 --> P6{Is the missing information critical?}
+    P6 -- Yes --> P7["Block only the scenarios that depend on it; continue with the rest"]
+    P7 --> P10
+    P6 -- No --> P8[Record assumptions and their decision impact]
     P4 -- No --> P9[Confirm initial information is sufficient]
     P8 --> P10[Elicit measurable quality scenarios]
     P9 --> P10
     P10 --> P11[Ask client representative to confirm priorities]
-    P11 --> P12[Record context and scenarios; group scenario IDs in utility tree]
-    P12 --> T1
+    P11 --> P12[Record scenarios and architect estimates of difficulty. Group IDs in the utility tree.]
+    P12 --> Ready{Are all scenarios blocked?}
+    Ready -- Yes --> Stop((List open questions and stop))
+    Ready -- No --> T1
   end
 
   subgraph Toulmin[Toulmin — design and argue]
-    T1["Elicit experience and heuristics, identify obstacles and policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4), keep all applicable tactics per policy"]
+    T1["Elicit experience and heuristics, identify obstacles, countermeasures and policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4), keep all applicable tactics per policy"]
     T1 --> T2["Propose tactics (catalog or derived); explain mechanisms and interactions"]
-    T2 --> T3[Generate all one-tactic-per-policy combinations and record priority trade-offs]
+    T2 --> Analysis[Kit marks sensitivity and trade-off points]
+    Analysis --> T3[Kit assembles combinations and records trade-offs. Toulmin explains each alternative.]
     T3 --> T4[Argue claims with grounds, warrant, backing, qualifier, and rebuttal]
-    T4 --> K1
+    T4 --> W1
   end
 
   subgraph WaltonEvaluation[Walton — evaluate arguments]
-    K1["Select critical questions per argument (rules S1–S5) — Kit"]
-    K1 --> K2["Answer the critical questions with evidence — Walton"]
-    K2 --> K3["Calculate worst values, R1–R4 actions, and scenario comparison — Kit"]
+    W1["Select critical questions per argument (rules S1–S5) — Kit"]
+    W1 --> W2["Answer the critical questions with evidence — Walton"]
+    W2 --> W3["Calculate worst values, R1–R4 actions, and scenario comparison — Kit"]
   end
-  K3 --> K7[Persist ADR proposal as PROPOSED]
-  K7 --> U1
+  W3 --> W4[Persist ADR proposal as PROPOSED]
+  W4 --> U1
 
   subgraph UserApproval[User / authorized decision maker]
     U1[Review a specific ADR version]
     U1 --> U2{Accept, reject, or request changes?}
     U2 -- Request changes --> U3[Record feedback; set UNDER_REVIEW]
-    U3 --> T1
+    U3 -- Design issue --> T1
+    U3 -- Missing information or priority --> P3
     U2 -- Reject --> U4[Record REJECTED; do not index]
     U4 --> UEnd((End: rejected))
     U2 -- Accept --> U5[Persist ACCEPTED with approver, version, and timestamp]
-    U5 --> R1
-  end
-
-  subgraph RAG[RAG indexing]
-    R1[Prepare accepted ADR projection and provenance metadata]
-    R1 --> R2{Existing stable index key?}
-    R2 -- Yes --> R3[Verify existing remote resource]
-    R2 -- No --> R4[Upload and attach to configured vector store]
-    R3 --> R5{Vectorization completed?}
-    R4 --> R5
-    R5 -- Yes --> R6[Record INDEXED and remote IDs]
-    R5 -- No --> R7[Keep ACCEPTED; record FAILED for retry]
-    R7 --> R8[Retry safely using the stable index key]
-    R8 --> R2
-    R6 --> REnd((End: accepted and indexed))
+    U5 --> Index[Index the decision]
   end
 
   classDef gate fill:#fff2cc,stroke:#9a7b19,color:#222;
-  class P4,P6,U2,R2,R5 gate;
+  class P4,P6,U2,Ready gate;

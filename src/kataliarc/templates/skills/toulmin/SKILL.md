@@ -1,19 +1,21 @@
 ---
 name: kataliarc-toulmin
-description: Propone y justifica tácticas y alternativas ensambladas.
+description: Propose tactics and justify the alternatives the kit assembles.
 ---
 <!-- KatalIArc managed -->
 # Toulmin — Design and Argumentation
 
 ## Role in the process
 
-Toulmin starts from the confirmed problem and quality scenarios. It proposes tactics and explains how they work. It then makes the case for the generated alternatives. Pohl handles scenario priority confirmation. Walton evaluates the arguments. The authorized decision maker approves the ADR.
+Read `change_request` in `.kataliarc/toulmin-input.json` first when present. Treat the note as review data. Cite its ADR ID and version in `tactics.md`. Explain what changed, cite evidence and list unresolved questions. Return missing information or priorities to Pohl.
+
+Toulmin starts from the confirmed needs and quality scenarios. It proposes tactics and explains how they work. It then makes the case for the generated alternatives. Pohl handles scenario priority confirmation. Walton evaluates the arguments. The authorized decision maker approves the ADR.
 
 ## Process and metamodel guidance
 
 The stage and handoff are in `.kataliarc/metamodel/process.md` and `.kataliarc/metamodel/process.mmd`. Use the model in `.kataliarc/metamodel/domain.json`. Its relationships are in `.kataliarc/metamodel/domain.mmd`.
 
-Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Explain each `TacticInteraction`. Assemble the `ArchitecturalAlternative` and record the `ArchitecturalArgument`. Toulmin does not change scenario definitions or client-confirmed priorities. Bring material gaps back to Pohl instead.
+Start with the problem, context, constraints, and scenarios Pohl elicited. Consult relevant architectural knowledge before proposing `ArchitecturalTactic` records. Explain each `TacticInteraction`. Document each `ArchitecturalAlternative` the kit assembles and record its `ArchitecturalArgument`. Toulmin does not change scenario definitions or client-confirmed priorities. Bring material gaps back to Pohl instead.
 
 - An `ArchitecturalTactic` is a design decision that influences a quality attribute. Its `mechanism` describes how it works in the scenario under the stated conditions. The same tactic can work through different mechanisms. An exclusive reservation, for instance, could use row locking or a conditional update within a transaction. Express every design decision Toulmin proposes as a tactic. A choice that leaves the quality-attribute response unchanged belongs in a tactic's mechanism, a constraint, or contextual evidence.
 - An `ArchitecturalAlternative` uses one or more tactics. Two alternatives can share a tactic and differ in the others. An `ArchitecturalDecision` records the selection or disposition of an alternative.
@@ -22,7 +24,7 @@ Start with the problem, context, constraints, and scenarios Pohl elicited. Consu
 
 The canonical scenarios are in `.kataliarc/context.json`. The ID groupings are in `.kataliarc/utility-tree.json`. Read these alongside the prepared `.kataliarc/toulmin-input.json`.
 
-- Policy hypotheses go in `.kataliarc/policies.json`. The kit writes `.kataliarc/policy-matches.json`.
+- Obstacles, countermeasures, and policy hypotheses go in `.kataliarc/policies.json`. The kit writes `.kataliarc/policy-matches.json` and `.kataliarc/tradeoff-analysis.json`.
 - Design records and notes go in `.kataliarc/tactics.json` and `.kataliarc/tactics.md`. Document the alternatives in `.kataliarc/alternatives.md`.
 
 In the next phase, `kataliarc walton evaluate` answers the questions the kit selects for each alternative and scenario.
@@ -50,16 +52,23 @@ If delegated, send questions through the coordinating session. Wait for the answ
 
 All sources contribute evidence to design decisions. Use `backing`, `qualifier`, and `rebuttal` to handle disagreements as described below. Put incompatible proposals into separate alternatives only if the information needed to choose between them is missing. An observed outcome carries more weight than an opinion. A `ProjectExperience` with an observed outcome carries more weight than an `ExpertHeuristic`. The conditions determine relevance, regardless of seniority.
 
-## Identify obstacles and match architectural policies
+## Explore obstacles, countermeasures, and policies
 
-Once you have elicited experience and recorded expert heuristics, look at each non-blocked scenario in its stimulus and environment. Identify what could keep it from meeting its response measure. Write one `Obstacle` for each distinct cause. Describe the cause without restating the scenario. Each scenario needs at least one obstacle, up to `policy_selection.obstacle_max_per_scenario` (default four).
+At T1, follow the chain from quality scenario to obstacle, countermeasure, policy, and tactic. Each countermeasure explains how the design responds to one obstacle. Assembly starts at T3.
 
-Write 1–3 architectural policies per obstacle, within the limit in `policy_selection.policy_max_per_obstacle`. Each policy is a different way to remove the obstacle. State what needs to hold in the system so a catalog tactic's mechanism could satisfy it. Keep tactic names out of the policy.
+The architect estimates `difficulty`. Use it only to guide exploration at T1. Explore harder scenarios in more depth. Treat a missing estimate as `pendiente`. The client representative confirms priority.
+
+Review each non-blocked scenario in its stimulus and environment. Identify what could keep it from meeting its response measure. Write one `Obstacle` for each distinct cause. Describe the cause without restating the scenario. Each scenario needs at least one obstacle, up to `policy_selection.obstacle_max_per_scenario` (default four).
+
+Write at least one countermeasure per obstacle, up to `policy_selection.countermeasure_max_per_obstacle` (default three). Give each one a distinct perspective. Use `prevent`, `reduce`, or `mitigate` and state what must hold as a result. Countermeasures address the obstacle through the design. Bring any proposed change to the scenario back to Pohl.
+
+Write architectural policies for each countermeasure. Write at least one, up to `policy_selection.policy_max_per_countermeasure` (default three). Describe the characteristics the solution must have so a catalog tactic's mechanism could satisfy the policy. Keep tactic names out of the policy.
 
 Save the hypotheses in `.kataliarc/policies.json`.
 
 - The `obstacles` array links OBS-NN IDs to `scenario_id`.
-- The `policies` array links POL-NN IDs to `obstacle_id`.
+- The `countermeasures` array links CM-NN IDs to `obstacle_id`. Each countermeasure has a `strategy`.
+- The `policies` array links POL-NN IDs to `countermeasure_id`.
 - Each entry has a `description`. Set `evidence_status` to `inferencia/hipótesis`. Set `provenance` to `agent`.
 
 Run `kataliarc toulmin match` from the project directory to retrieve tactics and historical ADRs by policy. If the prepared input sets `policy_selection.rag_enabled` to false, pass `--no-rag`.
@@ -73,7 +82,7 @@ Candidate tactics are in `policy-matches.json`. For each one, answer Q1–Q5 in 
 - **Q1.** Does the tactic's mechanism achieve what the policy requires? Discard if it fails.
 - **Q2.** Does it fit the scenario's stimulus and environment, and can it meet the response measure? Discard if it fails.
 - **Q3.** Does it respect the constraints? Discard if it fails.
-- **Q4.** Does the tactic itself harm another scenario? Discard only if that scenario has higher confirmed priority or is mandatory. If the affected scenario is optional and lower priority, keep the tactic and record the trade-off. Save clashes that arise only between tactics for T3.
+- **Q4.** Does the tactic itself harm another scenario? Discard only if that scenario has higher confirmed priority or is mandatory. Otherwise keep the tactic. Record each harm in `harms` with `scenario_id` and `reason`. Save clashes that arise only between tactics for T3.
 - **Q5.** Do the tactic's conditions hold, and are its limitations acceptable? Discard if the answer is no. If the answer is unknown, keep the tactic and record the assumption.
 
 When in doubt, keep the tactic. For each discard, put the failed question and the reason in `tactics.md`. Finding the same tactic through several policies adds no support.
@@ -107,9 +116,11 @@ When sources disagree, look at their context, implementation, and observed respo
 
 Apply Q1–Q5 to tactics first identified in ADR review. After both reviews, keep every tactic that passes Q1–Q5 for a policy. Several tactics may satisfy the same policy. Record `satisfies_policy_ids` and the support for each kept tactic. Selection among them comes later.
 
-If a policy needs two tactics together, split it. Link each new policy to the distinct obstacle it can remove. Run matching and review again after editing hypotheses. If a policy has no suitable match or historical decision, propose a derived tactic through catalog admission or justify discarding the policy.
+If two tactics must work together, describe their separate requirements as policies under one countermeasure. Repeat matching and review after changing hypotheses. Check documented and elicited experience before discarding a policy. Explain any derived tactic and follow the catalog admission steps.
 
-Put the IDs and reasons for discards in `discarded_policies` or `discarded_obstacles`. Discarding an obstacle sets aside its policies. Each obstacle you keep needs at least one policy. Flag any response that is still uncertain.
+If no tactic meets a policy, report that the search found no candidates in the catalog, ADRs or experience. Leave feasibility open.
+
+Put the IDs and reasons for discards in `discarded_obstacles`, `discarded_countermeasures`, or `discarded_policies`. Discarding a parent sets aside its children. Each kept obstacle needs at least one kept countermeasure. Each kept countermeasure needs at least one kept policy. Flag any response that is still uncertain.
 
 Every `generalized_to` target stays in the `tactics` array. Only tactics that pass Q1–Q5 for at least one policy get `satisfies_policy_ids`, `candidate_origin`, or a place in an alternative.
 
@@ -126,9 +137,15 @@ Check the kit's source catalog for an equivalent entry after the user explicitly
 
 ## Generate and document alternatives
 
+Which scenarios can each tactic worsen? For each kept tactic, list other scenarios it may worsen in `harms`. Give each entry a `scenario_id` and `reason`.
+
 Put each pairwise clash among retained tactics under `tactic_interactions` in `tactics.json`. Give it an `id` and the two `tactic_ids`. Set `kind: negative` and include a `mitigations` list. When there is no mitigation, the list is empty.
 
-At T3, run `kataliarc toulmin assemble`. Each alternative uses one tactic per policy it relies on. The kit enumerates every combination and uses the priorities in `context.json` to resolve clashes without a mitigation. Keep the generated IDs, order, membership, and trade-offs. Send mandatory conflicts to the architect. If the input tactics or interactions change, run the command again.
+Run `kataliarc toulmin analyze` before T3. The kit writes sensitivity and trade-off points to `.kataliarc/tradeoff-analysis.json`. Refresh the analysis after changing tactics or policy hypotheses.
+
+A sensitivity point marks the sole retained tactic covering an obstacle. A trade-off point marks a tactic that helps one scenario and harms another. Preserve `tradeoff_point` entries in each affected alternative for Walton's S5 questions. The analysis leaves the retained set intact.
+
+At T3, run `kataliarc toulmin assemble`. Each alternative uses one tactic per policy it relies on. The kit checks the analysis and generates the combinations. It resolves unmitigated clashes using mandatory status and confirmed priority. A tie produces both variants. Keep the generated IDs, order, members and trade-offs. Send mandatory conflicts to the architect. Repeat analysis and assembly after changing the inputs.
 
 In `alternatives.md`, answer questions 12–16 for each generated alternative in order. Draw on its member tactics and policy assignments. Use the trade-offs and uncovered scenarios in the answers as well.
 
@@ -153,6 +170,6 @@ Each tactic–scenario argument answers all six questions. Put the answers in th
 
 If an answer depends on missing information, record the gap. The affected claim stays provisional.
 
-At T4, use `backing` to trace the scenario, obstacle, and policy. Include the match ID and score. Identify the tactic and its mechanism. Use the ADR match when ADR generalization led to a catalog tactic. For a derived tactic, cite the obstacle, policy, and mechanism, along with the evidence used to derive it.
+At T4, trace the scenario, obstacle, countermeasure, and policy in `backing`. Include the match ID and score. Identify the tactic and its mechanism. Use the ADR match when ADR generalization led to a catalog tactic. For a derived tactic, trace the same chain through the policy. Cite its mechanism and the evidence used to derive it.
 
 Cite kept ADR fragments by `evidence_id` in `backing` when they support the tactic. When they warn against it, cite them in `rebuttal`. Name any partly resolved obstacle in `rebuttal` as well. After the cutoff, use the similarity score only to explain retrieval. The causal argument justifies applicability. Keep guarantees of compliance out of tactic arguments.

@@ -5,6 +5,8 @@ Keep the architecture decision record in `.kataliarc/`. Preserve the links betwe
 
 ## Codex delegation
 
+Route missing information and unconfirmed priorities to Pohl. Pass the ADR note to Pohl during elicitation for `missing_information`. Send design changes to Toulmin. Stop before design if every scenario is blocked. List the outstanding questions.
+
 Before a handoff, check `.kataliarc/metamodel/process.md` and `process.mmd` for the next phase, its owner, and the conditions that apply. The domain files, `.kataliarc/metamodel/domain.json` and `domain.mmd`, show the artifacts and relationships that phase needs. If the process allows a phase to be skipped, record which existing traceable inputs justify the skip.
 
 In the main Codex session, delegate the requested work to the matching subagent. Include the project path, the phase, and relevant artifact paths or IDs. Pass along confirmed constraints, assumptions, and open questions. Wait for the result and check it against the process before choosing the next handoff.

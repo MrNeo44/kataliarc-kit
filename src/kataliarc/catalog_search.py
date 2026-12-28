@@ -8,12 +8,14 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from warnings import warn
 
+from .policies import policy_paths
 from .rag import OpenAIEmbedder, RAGError, configured_value
 
 POLICY_DEFAULTS = {
     "embedding_model": "text-embedding-3-small",
     "obstacle_max_per_scenario": 4,
-    "policy_max_per_obstacle": 3,
+    "countermeasure_max_per_obstacle": 3,
+    "policy_max_per_countermeasure": 3,
     "redundancy_threshold": 0.90,
     "policy_k_min": 1,
     "policy_k_max": 5,
@@ -21,7 +23,6 @@ POLICY_DEFAULTS = {
 }
 _DEPRECATED_SETTINGS = {
     "mechanism_max_per_scenario": "obstacle_max_per_scenario",
-    "mechanism_max_per_obstacle": "policy_max_per_obstacle",
     "mechanism_k_min": "policy_k_min",
     "mechanism_k_max": "policy_k_max",
     "mechanism_buffer": "policy_buffer",
@@ -29,9 +30,18 @@ _DEPRECATED_SETTINGS = {
 _TACTIC_TEXT_FIELDS = ["mechanism"]
 
 
+def check_retired_policy_limits(options: dict, source: str) -> None:
+    for key in ("policy_max_per_obstacle", "mechanism_max_per_obstacle"):
+        if key in options:
+            raise ValueError(
+                f"{source}: replace {key} with countermeasure_max_per_obstacle and policy_max_per_countermeasure."
+            )
+
+
 def policy_settings(config: dict) -> dict:
     options = config.get("toulmin")
     options = options.copy() if isinstance(options, dict) else {}
+    check_retired_policy_limits(options, "config.json toulmin")
     for old, new in _DEPRECATED_SETTINGS.items():
         if old in options:
             warn(f"Toulmin config {old} is deprecated. Use {new}.", FutureWarning, stacklevel=2)
@@ -39,7 +49,8 @@ def policy_settings(config: dict) -> dict:
     settings = {key: options.get(key, default) for key, default in POLICY_DEFAULTS.items()}
     model = settings["embedding_model"]
     max_obstacles = settings["obstacle_max_per_scenario"]
-    max_policies = settings["policy_max_per_obstacle"]
+    max_countermeasures = settings["countermeasure_max_per_obstacle"]
+    max_policies = settings["policy_max_per_countermeasure"]
     threshold = settings["redundancy_threshold"]
     k_min = settings["policy_k_min"]
     k_max = settings["policy_k_max"]
@@ -47,12 +58,14 @@ def policy_settings(config: dict) -> dict:
     if not isinstance(model, str) or not model.strip():
         raise ValueError("Invalid Toulmin config: embedding_model must be a nonempty string.")
     if (
-        any(type(value) is not int for value in (max_obstacles, max_policies, k_min, k_max, buffer))
-        or min(max_obstacles, max_policies) < 1 or not 1 <= k_min <= k_max or buffer < 0
+        any(type(value) is not int for value in (max_obstacles, max_countermeasures, max_policies, k_min, k_max, buffer))
+        or min(max_obstacles, max_countermeasures, max_policies) < 1
+        or not 1 <= k_min <= k_max or buffer < 0
     ):
         raise ValueError(
-            "Invalid Toulmin config: use integer limits with positive obstacle_max_per_scenario and "
-            "policy_max_per_obstacle, 1 <= policy_k_min <= policy_k_max, and policy_buffer >= 0."
+            "Invalid Toulmin config: use integer limits with positive obstacle_max_per_scenario, "
+            "countermeasure_max_per_obstacle, and policy_max_per_countermeasure. "
+            "Use 1 <= policy_k_min <= policy_k_max and policy_buffer >= 0."
         )
     if type(threshold) not in (int, float) or not -1 <= threshold <= 1:
         raise ValueError("Invalid Toulmin config: redundancy_threshold must be a number between -1 and 1.")
@@ -166,6 +179,7 @@ def match_catalog(
     buffer = settings["policy_buffer"]
     threshold = settings["redundancy_threshold"]
     policies = hypotheses["policies"]
+    countermeasures = hypotheses["countermeasures"]
     obstacles = hypotheses["obstacles"]
     obstacle_scenarios = {obstacle["id"]: obstacle["scenario_id"] for obstacle in obstacles}
     candidates: dict[str, dict[str, dict]] = {scenario_id: {} for scenario_id in obstacle_scenarios.values()}
@@ -207,7 +221,7 @@ def match_catalog(
                 _write_cache(cache_path, cache_key, embeddings)
             except OSError:
                 warnings.append("Could not write the catalog embeddings cache.")
-        queries = [hypothesis["description"] for hypothesis in (*policies, *obstacles)]
+        queries = [hypothesis["description"] for hypothesis in (*policies, *countermeasures, *obstacles)]
         query_vectors = _unit_embeddings(embedder.embed(queries, model=model), len(queries))
         if len(query_vectors[0]) != len(catalog_vectors[0]):
             raise RAGError("Policy and catalog embeddings have different dimensions.")
@@ -217,22 +231,26 @@ def match_catalog(
         return report
 
     policy_vectors = query_vectors[:len(policies)]
-    obstacle_vectors = query_vectors[len(policies):]
+    start = len(policies)
+    end = start + len(countermeasures)
+    countermeasure_vectors = query_vectors[start:end]
+    obstacle_vectors = query_vectors[end:]
+    paths = policy_paths(hypotheses)
     report["redundancy_warnings"] = [
         *_redundancy_warnings("obstacle", obstacles, obstacle_vectors, "scenario_id", threshold),
-        *_redundancy_warnings("policy", policies, policy_vectors, "obstacle_id", threshold),
+        *_redundancy_warnings("countermeasure", countermeasures, countermeasure_vectors, "obstacle_id", threshold),
+        *_redundancy_warnings("policy", policies, policy_vectors, "countermeasure_id", threshold),
     ]
     for policy, vector in zip(policies, policy_vectors):
-        obstacle_id = policy["obstacle_id"]
+        path = paths[policy["id"]]
         ranked = _rank_tactics(vector, catalog_vectors, tactics)
         cut_index, largest_gap, selected = _largest_gap_cutoff([score for score, _ in ranked], k_min, k_max, buffer)
-        scenario_candidates = candidates[obstacle_scenarios[obstacle_id]]
+        scenario_candidates = candidates[path["scenario_id"]]
         for rank, (score, tactic) in enumerate(ranked[:selected], start=1):
             match_id = f"PM-{len(matches) + 1:02d}"
             matches.append({
                 "id": match_id,
-                "policy_id": policy["id"],
-                "obstacle_id": obstacle_id,
+                **path,
                 "tactic_id": tactic["id"],
                 "score": round(score, 4),
                 "rank": rank,
@@ -242,7 +260,7 @@ def match_catalog(
             candidate = scenario_candidates.setdefault(tactic["id"], {**tactic, "policy_match_ids": []})
             candidate["policy_match_ids"].append(match_id)
         cutoffs.append({
-            "policy_id": policy["id"],
+            **path,
             "method": "largest_gap",
             "k_min": k_min,
             "k_max": k_max,

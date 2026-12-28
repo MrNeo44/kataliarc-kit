@@ -12,9 +12,10 @@ from .models import blocked_scenarios
 
 
 ADR_STATUSES = {"PROPOSED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"}
+CHANGE_CAUSES = ("missing_information", "missing_knowledge", "search_gap", "no_feasible_solution")
 INDEX_STATUSES = {"NOT_REQUESTED", "PENDING", "INDEXING", "INDEXED", "FAILED"}
 REQUIRED_SECTIONS = {
-    "architectural_problem", "business_context_and_objectives", "quality_scenarios", "constraints",
+    "problem_statement", "business_context_and_objectives", "quality_scenarios", "constraints",
     "selected_tactics", "alternatives_considered", "toulmin_arguments", "evaluation_method", "evidence_and_references",
 }
 
@@ -134,6 +135,7 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
             record.update(scenario_readiness="blocked", blocked_by=blocked[scenario_id]["blocked_by"])
         scenario_records.append(record)
 
+    hypotheses = _source(root, "policies.json", {})
     alternatives = tactics.get("alternatives", [])
     selected_id = decision.get("selected_alternative_id")
     selected = next((item for item in alternatives if item["id"] == selected_id), {})
@@ -146,12 +148,26 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
         for row in evaluation["alternative_results"]
     ]
     discarded_ids = {row["alternative_id"] for row in results if row["action"] == "DESCARTAR"}
+    obstacles = hypotheses.get("obstacles", [])
+    discarded = {item["obstacle_id"] for item in tactics.get("discarded_obstacles", [])}
     context_notes = root / "context.md"
     return {
-        "architectural_problem": context.get("architectural_problem") or "Pending stakeholder confirmation.",
+        "problem_statement": [
+            {
+                "scenario_id": scenario["id"],
+                "description": scenario.get("description"),
+                "response_measure": scenario.get("response_measure"),
+                "obstacles": [
+                    item for item in obstacles
+                    if item["scenario_id"] == scenario["id"] and item["id"] not in discarded
+                ],
+            }
+            for scenario in scenario_records
+        ],
         "business_context_and_objectives": {
             "stakeholder_context_notes": context_notes.read_text(encoding="utf-8").strip() if context_notes.is_file() else "",
             "architectural_context": context.get("architectural_context", {}),
+            "business_needs": context.get("business_needs", []),
             "business_goals": context.get("business_goals", []),
             "business_requirements": context.get("business_requirements", []),
             "references": context.get("references", []),
@@ -176,6 +192,9 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
             "source": ".kataliarc/evaluation.json",
         },
         "evidence_and_references": {
+            **({"design_hypotheses": {
+                name: hypotheses.get(name, []) for name in ("obstacles", "countermeasures", "policies")
+            }} if hypotheses else {}),
             "tactic_catalog_refs": [ref for tactic in tactics.get("tactics", []) for ref in tactic.get("source_refs", [])],
             "historical_adr_refs": _historical_adr_refs(root, tactics),
             "project_refs": context.get("references", []),
@@ -195,6 +214,7 @@ def render_markdown(record: dict) -> str:
     version = record["current_version"]
     sections = version["sections"]
     headings = {
+        "problem_statement": "Problem statement",
         "architectural_problem": "Architectural problem",
         "business_context_and_objectives": "Business context and objectives",
         "quality_scenarios": "Quality scenarios and utility-tree grouping",
@@ -230,18 +250,43 @@ def _event(record: dict, status: str, actor: str, note: str = "", **extra: Any) 
     record["updated_at"] = utc_now()
 
 
+def _pending_review(records: list[dict]) -> dict | None:
+    """Route feedback to the same proposal that the next revision will update."""
+    return next((item for item in reversed(records) if item["status"] == "UNDER_REVIEW"), None)
+
+
+def pending_change_request(root: Path) -> dict | None:
+    record = _pending_review(list_adrs(root))
+    if record is None:
+        return None
+    for event in reversed(record["history"]):
+        if event["status"] == "UNDER_REVIEW":
+            return {
+                "adr_id": record["adr_id"],
+                "version": event["version"],
+                "note": event["note"],
+                "cause": event.get("cause"),
+            }
+    return None
+
+
+def repeated_change_cause(record: dict) -> bool:
+    causes = [event.get("cause") for event in record["history"] if event["status"] == "UNDER_REVIEW"]
+    return len(causes) >= 2 and causes[-1] is not None and causes[-1] == causes[-2]
+
+
 def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
     """Propose one ADR for the evaluated alternatives while preserving approved versions."""
     sections = compose_sections(root, evaluation)
     existing = list_adrs(root)
-    pending = next((item for item in reversed(existing) if item["status"] == "UNDER_REVIEW"), None)
+    pending = _pending_review(existing)
     if pending is None:
         for record in reversed(existing):
             if record["status"] in {"PROPOSED", "ACCEPTED"} and record["current_version"]["sections"] == sections:
                 return [record]
     sources = [
         "context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json",
-        "metamodel/walton-schemes.json", "decision.json", "toulmin-input.json", "policy-matches.json",
+        "metamodel/walton-schemes.json", "decision.json", "toulmin-input.json", "policies.json", "policy-matches.json",
     ]
     version = {"created_at": utc_now(), "sections": sections, "source_artifacts": [name for name in sources if (root / name).is_file()]}
     if pending is not None:
@@ -268,7 +313,12 @@ def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
     return [record]
 
 
-def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user", note: str = "", supersedes: str | None = None) -> dict:
+def transition(
+    root: Path, adr_id: str, action: str, *, actor: str = "local-user", note: str = "",
+    cause: str | None = None, supersedes: str | None = None,
+) -> dict:
+    if cause is not None and (action != "request-changes" or cause not in CHANGE_CAUSES):
+        raise ValueError("Use --cause with --request-changes and choose one of: " + ", ".join(CHANGE_CAUSES))
     record = load_adr(root, adr_id)
     status = record["status"]
     if action == "accept":
@@ -297,7 +347,9 @@ def transition(root: Path, adr_id: str, action: str, *, actor: str = "local-user
     elif action == "request-changes":
         if status not in {"PROPOSED", "UNDER_REVIEW"}:
             raise ValueError(f"Cannot request changes for an ADR in {status} state.")
-        _event(record, "UNDER_REVIEW", actor, note, version=record["current_version"]["version"])
+        if not note.strip():
+            raise ValueError("Provide feedback with --note when requesting changes.")
+        _event(record, "UNDER_REVIEW", actor, note, version=record["current_version"]["version"], cause=cause)
     elif action == "supersede":
         if status != "ACCEPTED":
             raise ValueError("Only an accepted ADR can be superseded.")
@@ -349,6 +401,8 @@ def validate_record(record: dict) -> None:
         raise ValueError("ADR current_version is missing version metadata.")
     sections = current["sections"]
     required_sections = REQUIRED_SECTIONS
+    if "architectural_problem" in sections:
+        required_sections = required_sections - {"problem_statement"}
     method = sections.get("evaluation_method", {})
     if not isinstance(method, dict):
         raise ValueError("ADR evaluation_method must contain an object.")

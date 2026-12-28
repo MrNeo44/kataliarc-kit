@@ -116,7 +116,7 @@ def test_validate_accepts_source_evidence_and_legacy_entries(tmp_path, monkeypat
     cli.init("codex")
     context_path = Path(".kataliarc/context.json")
     context = json.loads(context_path.read_text(encoding="utf-8"))
-    context["business_problems"] = [{"evidence_status": "desconocida"}]
+    context["business_needs"] = [{"evidence_status": "desconocida"}]
     context["business_goals"] = [
         "Hypothetical legacy goal",
         {
@@ -730,3 +730,47 @@ def test_global_install_uses_user_paths(tmp_path, monkeypatch):
         assert (tmp_path / ".codex/agents" / f"{role}.toml").is_file()
     config = json.loads((tmp_path / ".kataliarc/config.json").read_text())
     assert config["scope"] == "user"
+
+
+def test_old_business_problem_field_requires_explicit_rename(tmp_path, monkeypatch, capsys):
+    root = _prepare_design_project(tmp_path, monkeypatch)
+    path = root / "context.json"
+    context = cli.load_json(path)
+    context["business_problems"] = []
+    path.write_text(json.dumps(context))
+    assert cli.validate() != 0
+    assert "business_problems to business_needs" in capsys.readouterr().err
+    assert cli.run_stage("design", True) != 0
+    assert "business_problems to business_needs" in capsys.readouterr().err
+    assert "business_problems" in cli.load_json(path)
+
+
+def test_scenario_difficulty_is_optional_and_validated(tmp_path, monkeypatch, capsys):
+    from kataliarc.toulmin import collect_scenarios
+
+    root = _prepare_design_project(tmp_path, monkeypatch)
+    path = root / "context.json"
+    context = cli.load_json(path)
+    context["quality_scenarios"][1]["difficulty"] = "A"
+    path.write_text(json.dumps(context))
+    scenarios, _, _ = collect_scenarios(root)
+    assert [s["difficulty"] for s in scenarios] == ["pendiente", "A", "pendiente"]
+    assert cli._context_source_errors(context) == []
+    context["quality_scenarios"][0]["difficulty"] = "X"
+    path.write_text(json.dumps(context))
+    assert cli.run_stage("design", True) == 2
+    assert "difficulty" in capsys.readouterr().err
+
+
+def test_managed_role_instructions_and_schema_copies_match_the_package():
+    from kataliarc.adapters.codex import CodexAdapter
+
+    source = Path(cli.__file__).parent
+    root = source.parents[1]
+    for role in ("pohl", "toulmin", "walton"):
+        installed = root / f".agents/skills/kataliarc-{role}/SKILL.md"
+        assert installed.read_bytes() == (source / f"templates/skills/{role}/SKILL.md").read_bytes()
+    for name, body in {**CodexAdapter.instruction_files, **CodexAdapter.extra_files}.items():
+        assert (root / name).read_text() == body
+    for schema in (source / "resources/schemas").glob("*.schema.json"):
+        assert (root / "schemas" / schema.name).read_bytes() == schema.read_bytes()
