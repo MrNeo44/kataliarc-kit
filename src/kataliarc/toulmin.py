@@ -141,6 +141,14 @@ def collect_scenarios(artifacts_dir: Path) -> tuple[list[dict], list[dict], list
         }
         if scenario_id in blocked:
             normalized["blocked_by"] = blocked[scenario_id]["blocked_by"]
+            gaps = item.get("missing_information") or []
+            if isinstance(gaps, str):
+                gaps = [gaps]
+            questions.extend(f"{scenario_id}: {gap}" for gap in gaps)
+            if not gaps:
+                for source in blocked[scenario_id]["critical_sources"]:
+                    detail = source.get("description") or source["id"]
+                    questions.append(f"{scenario_id} ({source['id']}): Can the client confirm {detail}?")
         else:
             normalized.pop("blocked_by", None)
         if response and "description" not in normalized:

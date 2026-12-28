@@ -792,6 +792,10 @@ def run_stage(
                 print(f"{item['scenario_id']} blocked by {', '.join(item['blocked_by'])}.")
             scenarios = input_data["quality_scenarios"]
             if scenarios and all(scenario["scenario_readiness"] == "blocked" for scenario in scenarios):
+                print("All scenarios are blocked. Open questions for Pohl:" if language == "en"
+                      else "Todos los escenarios están bloqueados. Preguntas abiertas para Pohl:")
+                for question in input_data["open_questions"]:
+                    print(f"- {question}")
                 return 0
         provider = AgentProvider()
 

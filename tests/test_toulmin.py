@@ -891,7 +891,7 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
     assert len(calls) == 2
 
 
-def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkeypatch):
+def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.init("codex", language="en") == 0
     artifacts = tmp_path / ".kataliarc"
@@ -915,6 +915,8 @@ def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkey
 
     data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
     scenario = data["quality_scenarios"][0]
+    assert "Confirm the requirements that apply" in capsys.readouterr().out
+    assert data["open_questions"] == ["QS-01: Confirm the requirements that apply"]
     assert scenario["scenario_readiness"] == "blocked"
     assert scenario["source_refs"] == scenario["blocked_by"] == ["BR-01"]
     assert scenario["evidence_status"] == "documentada"
@@ -1478,3 +1480,29 @@ def test_role_action_cli_rejects_unmapped_pair():
     with pytest.raises(SystemExit) as exc:
         cli.build_parser().parse_args(["pohl", "design"])
     assert exc.value.code == 2
+
+
+def test_critical_gap_blocks_only_dependent_scenario(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cli.init("codex", language="en")
+    root = tmp_path / ".kataliarc"
+    path = root / "context.json"
+    context = cli.load_json(path)
+    context["business_needs"] = [{"id": "BN-01", "critical": True, "evidence_status": "desconocida"}]
+    context["quality_scenarios"] = [
+        {"id": "QS-01", "source_refs": ["BN-01"], "missing_information": ["Which rule applies?"]},
+        {"id": "QS-02", "source_refs": [], "description": "Independent read path"},
+    ]
+    write_json(path, context)
+    calls = []
+
+    def run(self, agent, prompt, cwd):
+        calls.append(cli.load_json(root / "toulmin-input.json"))
+        return cli.AgentResult(0)
+
+    monkeypatch.setattr(cli.AgentProvider, "run", run)
+    assert cli.run_stage("design", True, rag_enabled=False, ask_user=False) == 0
+    [package] = calls
+    assert [s["scenario_readiness"] for s in package["quality_scenarios"]] == ["blocked", "ready"]
+    assert [s["scenario_id"] for s in package["tacit_elicitation"]] == ["QS-02"]
+    assert "QS-01: Which rule applies?" in package["open_questions"]
