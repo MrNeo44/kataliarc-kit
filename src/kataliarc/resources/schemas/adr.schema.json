@@ -131,7 +131,6 @@
         "sections": {
           "type": "object",
           "required": [
-            "architectural_problem",
             "business_context_and_objectives",
             "quality_scenarios",
             "constraints",
@@ -141,7 +140,12 @@
             "evaluation_method",
             "evidence_and_references"
           ],
+          "anyOf": [
+            {"required": ["problem_statement"]},
+            {"required": ["architectural_problem"]}
+          ],
           "properties": {
+            "problem_statement": {"type": "array"},
             "alternative_results": {
               "type": "array"
             },

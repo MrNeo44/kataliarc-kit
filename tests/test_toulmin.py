@@ -1406,27 +1406,27 @@ def test_obstacle_metamodel_and_skill_mirrors():
     assert set(domain["entities"]["Obstacle"]["attributes"]) == {
         "id", "scenario_id", "description", "evidence_status", "provenance",
     }
+    assert set(domain["entities"]["Countermeasure"]["attributes"]) == {
+        "id", "obstacle_id", "strategy", "description", "evidence_status", "provenance",
+    }
     assert set(domain["entities"]["ArchitecturalPolicy"]["attributes"]) == {
-        "id", "obstacle_id", "description", "evidence_status", "provenance",
+        "id", "countermeasure_id", "description", "evidence_status", "provenance",
     }
-    assert set(domain["entities"]["PolicyMatch"]["attributes"]) == {
-        "id", "policy_id", "obstacle_id", "tactic_id", "score", "rank", "within_cutoff", "embedding_model",
-    }
-    assert set(domain["entities"]["ADRMatch"]["attributes"]) == {
-        "id", "policy_id", "evidence_id", "score", "rank", "within_cutoff",
-    }
+    for name in ("PolicyMatch", "ADRMatch"):
+        assert {"policy_id", "countermeasure_id", "obstacle_id", "scenario_id"} <= domain["entities"][name]["attributes"].keys()
     assert "Mechanism" not in domain["entities"]
     assert domain["entities"]["ArchitecturalTactic"]["attributes"]["mechanism"] == "string"
     assert domain["entities"]["ArchitecturalAlternative"]["attributes"]["covered_obstacle_ids"] == "string[]"
     diagram = (package / "resources/metamodel/domain.mmd").read_text(encoding="utf-8")
-    alternative_class = re.search(r"(?ms)^  class ArchitecturalAlternative \{\n(.*?)^  }", diagram)
+    alternative_class = re.search(r"(?ms)^    class ArchitecturalAlternative \{\n(.*?)^    }", diagram)
     assert alternative_class and "+string[] covered_obstacle_ids" in alternative_class[1]
     assert diagram.count("covered_obstacle_ids") == 1
     assert 'ArchitecturalPolicy "0..*" --> "0..*" ArchitecturalTactic : satisfied_by' in diagram
     relationships = {(item["from"], item["to"], item["name"]): item for item in domain["relationships"]}
     assert {
         ("QualityScenario", "Obstacle", "threatened_by"),
-        ("Obstacle", "ArchitecturalPolicy", "resolved_by"),
+        ("Obstacle", "Countermeasure", "resolved_by"),
+        ("Countermeasure", "ArchitecturalPolicy", "refined_into"),
         ("ArchitecturalPolicy", "PolicyMatch", "has_match"),
         ("PolicyMatch", "ArchitecturalTactic", "points_to"),
     } <= relationships.keys()
@@ -1441,16 +1441,23 @@ def test_obstacle_metamodel_and_skill_mirrors():
     }
 
 
-def test_domain_diagram_shows_catalog_mechanism_as_conceptual():
-    diagram = (Path(cli.__file__).parent / "resources/metamodel/domain.mmd").read_text(encoding="utf-8")
-    assert "  class Mechanism {\n    <<conceptual>>\n    +string description\n  }" in diagram
-    assert 'ArchitecturalTactic "1" --> "1" Mechanism : implements' in diagram
-    assert 'ArchitecturalPolicy "0..*" ..> "0..*" Mechanism : satisfied by' in diagram
-    assert (
-        'note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). '
-        "Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; "
-        'not a separate entity in domain.json. Search compares each policy with this text."'
-    ) in diagram
+def test_domain_files_have_the_same_entities_and_relationships():
+    root = Path(cli.__file__).parent / "resources/metamodel"
+    domain = json.loads((root / "domain.json").read_text())
+    diagram = (root / "domain.mmd").read_text()
+    classes = re.findall(r"^    class (\w+) \{", diagram, re.M)
+    assert len(classes) == len(domain["entities"]) == 41
+    assert set(classes) == set(domain["entities"])
+    assert not {"Mechanism", "ArchitecturalProblem", "BusinessProblem"}.intersection(classes)
+    assert diagram.count("namespace ") == 4
+    links = [line for line in diagram.splitlines() if " --> " in line or " <|-- " in line or " -- " in line]
+    assert len(links) == len(domain["relationships"]) == 59
+    for relation in domain["relationships"]:
+        source, dest, name = relation["from"], relation["to"], relation["name"]
+        if name == "is_a":
+            assert f"  {dest} <|-- {source}" in links
+        else:
+            assert any(line.startswith(f"  {source} ") and line.endswith(f" {dest} : {name}") for line in links)
 
 
 def test_retired_policy_identifiers_are_absent_from_source_and_skills():

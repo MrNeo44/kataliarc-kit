@@ -116,7 +116,7 @@ def test_validate_accepts_source_evidence_and_legacy_entries(tmp_path, monkeypat
     cli.init("codex")
     context_path = Path(".kataliarc/context.json")
     context = json.loads(context_path.read_text(encoding="utf-8"))
-    context["business_problems"] = [{"evidence_status": "desconocida"}]
+    context["business_needs"] = [{"evidence_status": "desconocida"}]
     context["business_goals"] = [
         "Hypothetical legacy goal",
         {
@@ -730,3 +730,16 @@ def test_global_install_uses_user_paths(tmp_path, monkeypatch):
         assert (tmp_path / ".codex/agents" / f"{role}.toml").is_file()
     config = json.loads((tmp_path / ".kataliarc/config.json").read_text())
     assert config["scope"] == "user"
+
+
+def test_old_business_problem_field_requires_explicit_rename(tmp_path, monkeypatch, capsys):
+    root = _prepare_design_project(tmp_path, monkeypatch)
+    path = root / "context.json"
+    context = cli.load_json(path)
+    context["business_problems"] = []
+    path.write_text(json.dumps(context))
+    assert cli.validate() != 0
+    assert "business_problems to business_needs" in capsys.readouterr().err
+    assert cli.run_stage("design", True) != 0
+    assert "business_problems to business_needs" in capsys.readouterr().err
+    assert "business_problems" in cli.load_json(path)

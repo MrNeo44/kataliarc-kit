@@ -10,15 +10,35 @@
     "quality_scenarios",
     "references"
   ],
+  "not": {"required": ["business_problems"]},
   "properties": {
+    "business_needs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source_evidence"
+      }
+    },
     "business_goals": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source_evidence"
+      }
     },
     "business_requirements": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source_evidence"
+      }
+    },
+    "architectural_context": {
+      "type": "object",
+      "$ref": "#/$defs/source_evidence"
     },
     "constraints": {
-      "type": "array"
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source_evidence"
+      }
     },
     "quality_attributes": {
       "type": "array"
@@ -79,6 +99,12 @@
           "source": {
             "type": "string"
           },
+          "source_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "stimulus": {
             "type": "string"
           },
@@ -130,6 +156,35 @@
     },
     "references": {
       "type": "array"
+    }
+  },
+  "$defs": {
+    "source_evidence": {
+      "$comment": "Validate metadata on object entries while allowing legacy non-object items in source arrays.",
+      "properties": {
+        "provenance": {
+          "type": "string"
+        },
+        "evidence_status": {
+          "enum": [
+            "documentada",
+            "inferencia/hipótesis",
+            "desconocida"
+          ]
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "assumption": {
+          "type": "string"
+        },
+        "risk": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        }
+      }
     }
   }
 }

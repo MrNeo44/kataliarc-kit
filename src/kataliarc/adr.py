@@ -14,7 +14,7 @@ from .models import blocked_scenarios
 ADR_STATUSES = {"PROPOSED", "UNDER_REVIEW", "ACCEPTED", "REJECTED", "SUPERSEDED"}
 INDEX_STATUSES = {"NOT_REQUESTED", "PENDING", "INDEXING", "INDEXED", "FAILED"}
 REQUIRED_SECTIONS = {
-    "architectural_problem", "business_context_and_objectives", "quality_scenarios", "constraints",
+    "problem_statement", "business_context_and_objectives", "quality_scenarios", "constraints",
     "selected_tactics", "alternatives_considered", "toulmin_arguments", "evaluation_method", "evidence_and_references",
 }
 
@@ -147,12 +147,27 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
         for row in evaluation["alternative_results"]
     ]
     discarded_ids = {row["alternative_id"] for row in results if row["action"] == "DESCARTAR"}
+    hypotheses = _source(root, "policies.json", {})
+    obstacles = hypotheses.get("obstacles", [])
+    discarded = {item["obstacle_id"] for item in tactics.get("discarded_obstacles", [])}
     context_notes = root / "context.md"
     return {
-        "architectural_problem": context.get("architectural_problem") or "Pending stakeholder confirmation.",
+        "problem_statement": [
+            {
+                "scenario_id": scenario["id"],
+                "description": scenario.get("description"),
+                "response_measure": scenario.get("response_measure"),
+                "obstacles": [
+                    item for item in obstacles
+                    if item["scenario_id"] == scenario["id"] and item["id"] not in discarded
+                ],
+            }
+            for scenario in scenario_records
+        ],
         "business_context_and_objectives": {
             "stakeholder_context_notes": context_notes.read_text(encoding="utf-8").strip() if context_notes.is_file() else "",
             "architectural_context": context.get("architectural_context", {}),
+            "business_needs": context.get("business_needs", []),
             "business_goals": context.get("business_goals", []),
             "business_requirements": context.get("business_requirements", []),
             "references": context.get("references", []),
@@ -199,6 +214,7 @@ def render_markdown(record: dict) -> str:
     version = record["current_version"]
     sections = version["sections"]
     headings = {
+        "problem_statement": "Problem statement",
         "architectural_problem": "Architectural problem",
         "business_context_and_objectives": "Business context and objectives",
         "quality_scenarios": "Quality scenarios and utility-tree grouping",
@@ -353,6 +369,8 @@ def validate_record(record: dict) -> None:
         raise ValueError("ADR current_version is missing version metadata.")
     sections = current["sections"]
     required_sections = REQUIRED_SECTIONS
+    if "architectural_problem" in sections:
+        required_sections = required_sections - {"problem_statement"}
     method = sections.get("evaluation_method", {})
     if not isinstance(method, dict):
         raise ValueError("ADR evaluation_method must contain an object.")

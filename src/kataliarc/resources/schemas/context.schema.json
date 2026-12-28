@@ -10,8 +10,9 @@
     "quality_scenarios",
     "references"
   ],
+  "not": {"required": ["business_problems"]},
   "properties": {
-    "business_problems": {
+    "business_needs": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/source_evidence"

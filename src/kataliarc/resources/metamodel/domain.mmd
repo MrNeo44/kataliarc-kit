@@ -1,400 +1,430 @@
 classDiagram
-  class Stakeholder {
-    +string id
-    +string name
-    +string role
-  }
-  class BusinessProblem {
-    +string id
-    +string description
-    +string provenance
-    +evidence_status evidence_status
-    +boolean critical
-    +string assumption
-    +string risk
-    +string impact
-  }
-  class BusinessGoal {
-    +string id
-    +string description
-    +string success_measure
-    +string provenance
-    +evidence_status evidence_status
-    +boolean critical
-    +string assumption
-    +string risk
-    +string impact
-  }
-  class BusinessRequirement {
-    +string id
-    +string description
-    +priority priority
-    +string provenance
-    +evidence_status evidence_status
-    +boolean critical
-    +string assumption
-    +string risk
-    +string impact
-  }
-  class ArchitecturalProblem {
-    +string id
-    +string description
-    +string[] missing_information
-    +string[] assumptions
-  }
-  class ArchitecturalContext {
-    +string id
-    +string system_domain
-    +string team_capabilities
-    +string technology_environment
-    +string provenance
-    +evidence_status evidence_status
-    +boolean critical
-    +string assumption
-    +string risk
-    +string impact
-  }
-  class ArchitecturalConstraint {
-    +string id
-    +string description
-    +boolean mandatory
-    +string provenance
-    +evidence_status evidence_status
-    +boolean critical
-    +string assumption
-    +string risk
-    +string impact
-  }
-  class QualityAttribute {
-    +string name
-    +string definition
-  }
-  class QualityScenario {
-    +string id
-    +string source
-    +string[] source_refs
-    +string stimulus
-    +string environment
-    +string artifact
-    +string response
-    +object response_measure
-    +priority importance
-    +priority difficulty
-    +string acceptance_criteria
-    +string[] known_context
-    +string[] missing_information
-    +string[] constraints
-    +string business_relevance
-    +boolean mandatory
-    +string provenance
-    +evidence_status evidence_status
-  }
-  class Obstacle {
-    +string id
-    +string scenario_id
-    +string description
-    +evidence_status evidence_status
-    +string provenance
-  }
-  class ArchitecturalPolicy {
-    +string id
-    +string obstacle_id
-    +string description
-    +evidence_status evidence_status
-    +string provenance
-  }
-  class PolicyMatch {
-    +string id
-    +string policy_id
-    +string obstacle_id
-    +string tactic_id
-    +number score
-    +integer rank
-    +boolean within_cutoff
-    +string embedding_model
-  }
-  class ADRMatch {
-    +string id
-    +string policy_id
-    +string evidence_id
-    +number score
-    +integer rank
-    +boolean within_cutoff
-  }
-  class ArchitecturalDriver {
-    +string id
-    +string description
-    +priority priority
-    +string provenance
-  }
-  class ArchitecturalKnowledge {
-    +string id
-    +string description
-    +string source_ref
-    +evidence_status evidence_status
-  }
-  class ExplicitArchitecturalKnowledge {
-    +string kind
-  }
-  class TacitArchitecturalKnowledge {
-    +string kind
-    +string provenance
-  }
-  class ArchitecturalStyle {
-    +string id
-    +string name
-    +string description
-  }
-  class ReferenceArchitecture {
-    +string id
-    +string name
-    +string description
-    +string source_ref
-  }
-  class ArchitecturalTactic {
-    +string id
-    +string name
-    +string mechanism
-    +string[] target_attributes
-    +string[] conditions
-    +string[] source_refs
-  }
-  class Mechanism {
-    <<conceptual>>
-    +string description
-  }
-  class ExpertHeuristic {
-    +string id
-    +string condition
-    +string recommendation
-    +string provenance
-    +evidence_status evidence_status
-  }
-  class ProjectExperience {
-    +string id
-    +string project_context
-    +string solution
-    +string observed_outcome
-    +string provenance
-    +string source_ref
-    +evidence_status evidence_status
-  }
-  class TacticInteraction {
-    +string id
-    +string[] tactic_ids
-    +string kind
-    +string mechanism
-    +string[] positive_effects
-    +string[] negative_effects
-    +string[] conditions
-    +string[] mitigations
-    +string status
-    +string[] source_refs
-  }
-  class ArchitecturalAlternative {
-    +string id
-    +string description
-    +string[] assembly_relations
-    +string[] assumptions
-    +string[] tactic_ids
-    +string[] covered_obstacle_ids
-    +object policy_assignments
-    +string[] uncovered_scenario_ids
-    +TradeOff[] tradeoffs
-  }
-  class DiscardedAlternative {
-    +string[] tactic_ids
-    +string reason
-    +string interaction_id
-  }
-  class ArchitecturalRisk {
-    +string id
-    +string description
-    +string severity
-    +string provenance
-    +evidence_status evidence_status
-  }
-  class TradeOff {
-    +string id
-    +string description
-    +string[] affected_scenario_ids
-    +array positive_effects
-    +array negative_effects
-    +string origin
-    +string interaction_id
-    +string favored_tactic_id
-    +string removed_tactic_id
-  }
-  class ScenarioAssessment {
-    +string alternative_id
-    +string scenario_id
-    +ArgumentAssessment[] argument_assessments
-  }
-  class ArgumentAssessment {
-    +string argument_ref
-    +string[] schemes
-    +CriticalQuestionAnswer[] answers
-  }
-  class CriticalQuestionAnswer {
-    +string scheme
-    +string cq_id
-    +object answer
-    +string result
-    +object[] evidence_refs
-    +string mitigation
-  }
-  class ArgumentationScheme {
-    +string id
-    +string rule_id
-    +string when
-    +object source
-    +string[] premises
-    +string conclusion
-    +object[] critical_questions
-  }
-  class AlternativeEvaluationResult {
-    +string alternative_id
-    +string[] tactic_ids
-    +object[] scenario_results
-    +evaluation_value value
-    +string rule
-    +alternative_action action
-    +object[] mitigations
-    +CriticalQuestionAnswer[] open_cqs
-    +TradeOff[] tradeoffs
-  }
-  class DecisionRationale {
-    +string justification
-    +string[] uncertainties
-    +string[] source_refs
-  }
-  class ArchitecturalDecision {
-    +string id
-    +decision_status status
-    +date decision_date
-    +string selected_alternative_id
-    +string[] tradeoffs
-    +string[] risks
-    +string[] unresolved_questions
-  }
-  class ArchitectureDecisionRecord {
-    +string adr_id
-    +string project_id
-    +string origin
-    +string title
-    +adr_status status
-    +ADRVersion current_version
-    +ADRVersion[] versions
-    +object[] history
-    +object[] approval_history
-    +object indexing
-    +string supersedes
-  }
-  class ADRVersion {
-    +integer version
-    +string created_at
-    +string title
-    +ADRContent sections
-    +string[] source_artifacts
-  }
-  class ADRContent {
-    +object architectural_problem
-    +object business_context_and_objectives
-    +QualityScenario[] quality_scenarios
-    +ArchitecturalConstraint[] constraints
-    +object selected_alternative_id
-    +ArchitecturalTactic[] selected_tactics
-    +object alternatives_considered
-    +object[] blocked_scenarios
-    +ArchitecturalArgument[] toulmin_arguments
-    +object alternative_results
-    +object comparison
-    +object evaluation_method
-    +object evidence_and_references
-  }
-  class ArchitecturalArgument {
-    +string id
-    +string scenario_id
-    +string tactic_id
-    +string alternative_id
-    +string claim
-    +string[] grounds
-    +string warrant
-    +string[] backing
-    +string qualifier
-    +string[] rebuttal
-    +string[] source_refs
-    +evidence_status evidence_status
-  }
-  class UtilityTreeBranch {
-    +string quality_attribute
-    +string[] scenario_ids
+  namespace Businessproblem["Business problem"] {
+    class Stakeholder {
+      +string id
+      +string name
+      +string role
+    }
+    class BusinessNeed {
+      +string id
+      +string description
+      +string provenance
+      +evidence_status evidence_status
+      +boolean critical
+      +string assumption
+      +string risk
+      +string impact
+    }
+    class BusinessGoal {
+      +string id
+      +string description
+      +string success_measure
+      +string provenance
+      +evidence_status evidence_status
+      +boolean critical
+      +string assumption
+      +string risk
+      +string impact
+    }
+    class BusinessRequirement {
+      +string id
+      +string description
+      +priority priority
+      +string provenance
+      +evidence_status evidence_status
+      +boolean critical
+      +string assumption
+      +string risk
+      +string impact
+    }
   }
 
+  namespace Technicalproblem["Technical problem"] {
+    class ArchitecturalDriver {
+      +string id
+      +string description
+      +priority priority
+      +string provenance
+    }
+    class ArchitecturalContext {
+      +string id
+      +string system_domain
+      +string team_capabilities
+      +string technology_environment
+      +string provenance
+      +evidence_status evidence_status
+      +boolean critical
+      +string assumption
+      +string risk
+      +string impact
+    }
+    class ArchitecturalConstraint {
+      +string id
+      +string description
+      +boolean mandatory
+      +string provenance
+      +evidence_status evidence_status
+      +boolean critical
+      +string assumption
+      +string risk
+      +string impact
+    }
+    class QualityAttribute {
+      +string name
+      +string definition
+    }
+    class QualityScenario {
+      +string id
+      +string source
+      +string[] source_refs
+      +string stimulus
+      +string environment
+      +string artifact
+      +string response
+      +object response_measure
+      +priority priority
+      +string acceptance_criteria
+      +string[] known_context
+      +string[] missing_information
+      +string[] constraints
+      +string business_relevance
+      +boolean mandatory
+      +string provenance
+      +evidence_status evidence_status
+    }
+    class UtilityTreeBranch {
+      +string quality_attribute
+      +string[] scenario_ids
+    }
+    class Obstacle {
+      +string id
+      +string scenario_id
+      +string description
+      +evidence_status evidence_status
+      +string provenance
+    }
+  }
 
-  Stakeholder "1..*" -- "0..*" BusinessProblem : provides context/is affected by
-  BusinessProblem --> BusinessGoal : motivates
+  namespace Knowledge["Knowledge"] {
+    class ArchitecturalKnowledge {
+      +string id
+      +string description
+      +string source_ref
+      +evidence_status evidence_status
+    }
+    class ExplicitArchitecturalKnowledge {
+      +string kind
+    }
+    class TacitArchitecturalKnowledge {
+      +string kind
+      +string provenance
+    }
+    class ArchitecturalStyle {
+      +string id
+      +string name
+      +string description
+    }
+    class ReferenceArchitecture {
+      +string id
+      +string name
+      +string description
+      +string source_ref
+    }
+    class ExpertHeuristic {
+      +string id
+      +string condition
+      +string recommendation
+      +string provenance
+      +evidence_status evidence_status
+    }
+    class ProjectExperience {
+      +string id
+      +string project_context
+      +string solution
+      +string observed_outcome
+      +string provenance
+      +string source_ref
+      +evidence_status evidence_status
+    }
+    class PolicyMatch {
+      +string id
+      +string scenario_id
+      +string obstacle_id
+      +string countermeasure_id
+      +string policy_id
+      +string tactic_id
+      +number score
+      +integer rank
+      +boolean within_cutoff
+      +string embedding_model
+    }
+    class ADRMatch {
+      +string id
+      +string scenario_id
+      +string obstacle_id
+      +string countermeasure_id
+      +string policy_id
+      +string evidence_id
+      +number score
+      +integer rank
+      +boolean within_cutoff
+    }
+  }
+
+  namespace Solution["Solution"] {
+    class Countermeasure {
+      +string id
+      +string obstacle_id
+      +string strategy
+      +string description
+      +evidence_status evidence_status
+      +string provenance
+    }
+    class ArchitecturalPolicy {
+      +string id
+      +string countermeasure_id
+      +string description
+      +evidence_status evidence_status
+      +string provenance
+    }
+    class ArchitecturalTactic {
+      +string id
+      +string name
+      +string mechanism
+      +string[] target_attributes
+      +string[] conditions
+      +string[] source_refs
+      +object[] harms
+    }
+    class SensitivityPoint {
+      +string id
+      +string tactic_id
+      +string scenario_id
+      +string[] obstacle_ids
+    }
+    class TradeOffPoint {
+      +string id
+      +string tactic_id
+      +string[] favored_scenario_ids
+      +string[] harmed_scenario_ids
+      +string[] reasons
+    }
+    class TacticInteraction {
+      +string id
+      +string[] tactic_ids
+      +string kind
+      +string[] positive_effects
+      +string[] negative_effects
+      +string[] conditions
+      +string[] mitigations
+      +string status
+      +string[] source_refs
+    }
+    class ArchitecturalAlternative {
+      +string id
+      +string description
+      +string[] assembly_relations
+      +string[] assumptions
+      +string[] tactic_ids
+      +string[] covered_obstacle_ids
+      +object policy_assignments
+      +string[] uncovered_scenario_ids
+      +TradeOff[] tradeoffs
+      +string[] covered_countermeasure_ids
+    }
+    class DiscardedAlternative {
+      +string[] tactic_ids
+      +string reason
+      +string interaction_id
+    }
+    class ArchitecturalRisk {
+      +string id
+      +string description
+      +string severity
+      +string provenance
+      +evidence_status evidence_status
+    }
+    class TradeOff {
+      +string id
+      +string description
+      +string[] affected_scenario_ids
+      +array positive_effects
+      +array negative_effects
+      +string origin
+      +string interaction_id
+      +string favored_tactic_id
+      +string removed_tactic_id
+      +string tradeoff_point_id
+    }
+    class ScenarioAssessment {
+      +string alternative_id
+      +string scenario_id
+      +ArgumentAssessment[] argument_assessments
+    }
+    class ArgumentAssessment {
+      +string argument_ref
+      +string[] schemes
+      +CriticalQuestionAnswer[] answers
+    }
+    class CriticalQuestionAnswer {
+      +string scheme
+      +string cq_id
+      +object answer
+      +string result
+      +object[] evidence_refs
+      +string mitigation
+    }
+    class ArgumentationScheme {
+      +string id
+      +string rule_id
+      +string when
+      +object source
+      +string[] premises
+      +string conclusion
+      +object[] critical_questions
+    }
+    class AlternativeEvaluationResult {
+      +string alternative_id
+      +string[] tactic_ids
+      +object[] scenario_results
+      +evaluation_value value
+      +string rule
+      +alternative_action action
+      +object[] mitigations
+      +CriticalQuestionAnswer[] open_cqs
+      +TradeOff[] tradeoffs
+    }
+    class DecisionRationale {
+      +string justification
+      +string[] uncertainties
+      +string[] source_refs
+    }
+    class ArchitecturalDecision {
+      +string id
+      +decision_status status
+      +date decision_date
+      +string selected_alternative_id
+      +string[] tradeoffs
+      +string[] risks
+      +string[] unresolved_questions
+    }
+    class ArchitectureDecisionRecord {
+      +string adr_id
+      +string project_id
+      +string origin
+      +string title
+      +adr_status status
+      +ADRVersion current_version
+      +ADRVersion[] versions
+      +object[] history
+      +object[] approval_history
+      +object indexing
+      +string supersedes
+    }
+    class ADRVersion {
+      +integer version
+      +string created_at
+      +string title
+      +ADRContent sections
+      +string[] source_artifacts
+    }
+    class ADRContent {
+      +object[] problem_statement
+      +object business_context_and_objectives
+      +QualityScenario[] quality_scenarios
+      +ArchitecturalConstraint[] constraints
+      +object selected_alternative_id
+      +ArchitecturalTactic[] selected_tactics
+      +object alternatives_considered
+      +object[] blocked_scenarios
+      +ArchitecturalArgument[] toulmin_arguments
+      +object alternative_results
+      +object comparison
+      +object evaluation_method
+      +object evidence_and_references
+    }
+    class ArchitecturalArgument {
+      +string id
+      +string scenario_id
+      +string tactic_id
+      +string alternative_id
+      +string claim
+      +string[] grounds
+      +string warrant
+      +string[] backing
+      +string qualifier
+      +string[] rebuttal
+      +string[] source_refs
+      +evidence_status evidence_status
+    }
+  }
+
+  Stakeholder "1..*" -- "0..*" BusinessNeed : provides_or_is_affected_by
+  BusinessNeed --> BusinessGoal : motivates
   BusinessGoal --> BusinessRequirement : informs
-  BusinessRequirement --> ArchitecturalProblem : contributes to
-  ArchitecturalProblem --> ArchitecturalContext : understood in
-  ArchitecturalProblem --> ArchitecturalConstraint : limited by
-  ArchitecturalProblem --> ArchitecturalDriver : influenced by
   ArchitecturalDriver --> QualityScenario : includes
   QualityScenario --> QualityAttribute : characterizes
   QualityScenario "1" --> "1..*" Obstacle : threatened_by
-  Obstacle "1" --> "1..*" ArchitecturalPolicy : resolved_by
+  Obstacle "1" --> "1..*" Countermeasure : resolved_by
+  Countermeasure "1" --> "1..*" ArchitecturalPolicy : refined_into
   ArchitecturalPolicy "1" --> "1..*" PolicyMatch : has_match
   PolicyMatch "0..*" --> "1" ArchitecturalTactic : points_to
   ArchitecturalPolicy "1" --> "0..*" ADRMatch : has_adr_match
   ADRMatch "0..*" --> "1" ExplicitArchitecturalKnowledge : points_to
   ArchitecturalPolicy "0..*" --> "0..*" ArchitecturalTactic : satisfied_by
-  ArchitecturalTactic "1" --> "1" Mechanism : implements
-  ArchitecturalPolicy "0..*" ..> "0..*" Mechanism : satisfied by
-  UtilityTreeBranch --> QualityScenario : indexes scenario IDs
-  ArchitecturalKnowledge --> ArchitecturalProblem : may inform
+  UtilityTreeBranch --> QualityScenario : indexes_by_id
   ArchitecturalKnowledge <|-- ExplicitArchitecturalKnowledge
   ArchitecturalKnowledge <|-- TacitArchitecturalKnowledge
   ExplicitArchitecturalKnowledge --> ArchitecturalStyle : includes
   ExplicitArchitecturalKnowledge --> ReferenceArchitecture : includes
   ExplicitArchitecturalKnowledge --> ArchitecturalTactic : includes
-  TacitArchitecturalKnowledge <|-- ExpertHeuristic
-  TacitArchitecturalKnowledge <|-- ProjectExperience
-  ArchitecturalTactic --> TacticInteraction : interacts with
+  ArchitecturalTactic --> QualityScenario : targets_or_affects
+  ArchitecturalTactic --> TacticInteraction : interacts_with
   TacticInteraction --> QualityScenario : affects
-  ArchitecturalTactic --> QualityScenario : targets or affects
+  SensitivityPoint --> ArchitecturalTactic : marks
+  SensitivityPoint --> QualityScenario : depends_for
+  TradeOffPoint --> ArchitecturalTactic : marks
+  TradeOffPoint --> QualityScenario : favors_and_harms
   ArchitecturalAlternative --> ArchitecturalTactic : uses
-  ArchitecturalAlternative --> ScenarioAssessment : assessed by
-  ScenarioAssessment --> QualityScenario : assesses against
-  ArchitecturalAlternative --> ArchitecturalRisk : may have
-  ArchitecturalAlternative --> TradeOff : has trade-off (origin priority_conflict)
-  ArchitecturalDecision --> ArchitecturalAlternative : selects or defers
-  ArchitecturalDecision --> DecisionRationale : justified by
+  ArchitecturalAlternative --> ScenarioAssessment : is_assessed_by
+  ScenarioAssessment --> QualityScenario : assesses_against
+  ArchitecturalAlternative --> ArchitecturalRisk : may_have
+  ArchitecturalAlternative --> TradeOff : has_tradeoff
+  ArchitecturalDecision --> ArchitecturalAlternative : selects_or_defers
+  ArchitecturalDecision --> DecisionRationale : is_justified_by
   ArchitecturalDecision --> TradeOff : records
   ArchitectureDecisionRecord --> ArchitecturalDecision : records
-  ArchitectureDecisionRecord --> ADRVersion : has versions
+  ArchitectureDecisionRecord --> ADRVersion : has_versions
   ADRVersion --> ADRContent : contains
   ADRContent --> QualityScenario : traces
-  ADRContent --> ArchitecturalTactic : records selected tactics
-  ADRContent --> ArchitecturalArgument : preserves arguments
-  ADRContent --> ScenarioAssessment : preserves assessments
-  ADRContent --> TradeOff : records trade-offs
-  ArchitecturalArgument --> ArchitecturalAlternative : supports or qualifies
-
+  ADRContent --> ArchitecturalTactic : records_selected_tactics
+  ADRContent --> ArchitecturalArgument : preserves_arguments
+  ADRContent --> ScenarioAssessment : preserves_assessments
+  ADRContent --> TradeOff : records_tradeoffs
+  ArchitecturalArgument --> ArchitecturalAlternative : supports_or_qualifies
+  TacitArchitecturalKnowledge <|-- ExpertHeuristic
+  TacitArchitecturalKnowledge <|-- ProjectExperience
   ScenarioAssessment --> ArgumentAssessment : contains
   ArgumentAssessment --> ArchitecturalArgument : evaluates
-  ArgumentAssessment "0..*" --> "1..*" ArgumentationScheme : applies schemes
-  ArgumentAssessment --> CriticalQuestionAnswer : records answers
-  ScenarioAssessment --> AlternativeEvaluationResult : consolidated by worst value
-  ADRContent --> AlternativeEvaluationResult : preserves rule and action
+  ArgumentAssessment "0..*" --> "1..*" ArgumentationScheme : applies_schemes
+  ArgumentAssessment --> CriticalQuestionAnswer : answers
+  ScenarioAssessment --> AlternativeEvaluationResult : consolidates
+  ADRContent --> AlternativeEvaluationResult : preserves_outcomes
+  BusinessRequirement --> ArchitecturalDriver : contributes_to
+  ArchitecturalContext --> QualityScenario : conditions
+  ArchitecturalConstraint --> ArchitecturalAlternative : limits
+  ArchitecturalKnowledge --> ArchitecturalTactic : may_inform
+  ArchitecturalArgument --> ArchitecturalTactic : justifies
+  ArchitecturalArgument --> QualityScenario : argues_for
+  DiscardedAlternative --> ArchitecturalTactic : combined
+  DiscardedAlternative --> TacticInteraction : discarded_by
 
-  note for ExplicitArchitecturalKnowledge "Recorded knowledge such as styles, tactics, reference architectures, or accepted ADRs from prior projects."
-  note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). Each obstacle is resolved by one or more alternative architectural policies."
-  note for ArchitecturalPolicy "What must hold in the system to remove an obstacle, stated by Toulmin at runtime (T1). Satisfied by a catalog tactic's mechanism. Policies of the same obstacle are alternative resolutions. Several tactics may satisfy a policy; each alternative uses one tactic per policy."
+  note for Obstacle "A condition that could prevent a quality scenario's response measure from being met, stated by Toulmin at runtime (T1). One or more countermeasures address each obstacle."
+  note for Countermeasure "A design response that prevents an obstacle, reduces its likelihood or mitigates its effects."
+  note for ArchitecturalPolicy "The characteristics a solution needs to satisfy a countermeasure. A policy names no tactic."
   note for PolicyMatch "Search record: every catalog tactic whose mechanism was retrieved for a policy, kept or discarded."
   note for ADRMatch "Search record: a historical ADR fragment retrieved for a policy, with its score, rank and cutoff result, kept or discarded."
-  note for ArchitecturalAlternative "A candidate architecture assembled from tactics, one tactic for each policy it uses."
-  note for DiscardedAlternative "Recorded in tactics.json under discarded_alternatives when an unmitigated clash involves two tactics that each serve a mandatory scenario."
-  note for Mechanism "Conceptual entity (Azimut: the construct that satisfies architectural policies). Stored as ArchitecturalTactic.mechanism because the catalog relation is one-to-one; not a separate entity in domain.json. Search compares each policy with this text."
-  note for TacitArchitecturalKnowledge "Experience-based knowledge not yet recorded, elicited during design from the user or stated by the agent; treat as a hypothesis until supported."
+  note for ArchitecturalAlternative "A candidate architecture with one tactic per policy it uses."
+  note for DiscardedAlternative "An assembled tactic combination that has an unresolvable mandatory conflict."
   note for ExpertHeuristic "An experience-based conditional recommendation with no specific project or observed outcome, typically stated by the agent from model knowledge or by the user as a general rule; not established evidence by itself."
   note for ProjectExperience "A prior project case reported by the user during elicitation: its context, the solution applied, and the observed outcome. Once recorded as an ADR it is explicit knowledge."

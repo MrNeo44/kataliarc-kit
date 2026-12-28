@@ -22,6 +22,7 @@ from .management import MANIFEST, doctor as run_doctor, update as run_update
 from .models import (
     SOURCE_LIST_FIELDS,
     blocked_scenarios,
+    check_context_fields,
     source_records,
 )
 from .toulmin import (
@@ -51,7 +52,7 @@ import hashlib
 ROOT = Path.cwd()
 DATA = ROOT / ".kataliarc"
 FILES: dict[str, Any] = {
-    "context.json": {"business_goals": [], "business_requirements": [], "constraints": [], "quality_attributes": [], "quality_scenarios": [], "references": []},
+    "context.json": {"business_needs": [], "business_goals": [], "business_requirements": [], "constraints": [], "quality_attributes": [], "quality_scenarios": [], "references": []},
     "utility-tree.json": {"quality_attributes": []},
     "tactics.json": {"scenario_arguments": [], "tactics": [], "tactic_interactions": [], "alternatives": []},
     "evaluation.json": {"schemes_version": SCHEMES_VERSION, "assessments": []},
@@ -278,6 +279,10 @@ def load_json(path: Path) -> Any:
 
 
 def _context_source_errors(context: dict) -> list[str]:
+    try:
+        check_context_fields(context)
+    except ValueError as exc:
+        return [str(exc)]
     schema_path = Path(__file__).resolve().parent / "resources" / "schemas" / "context.schema.json"
     schema = load_json(schema_path)
     properties = schema["properties"]
@@ -397,6 +402,8 @@ def validate() -> int:
     if not errors and (DATA / "context.json").exists():
         context = load_json(DATA / "context.json")
         for key in FILES["context.json"]:
+            if key == "business_needs" and key not in context:
+                continue
             if not isinstance(context.get(key), list):
                 errors.append(f"context.json: {key} debe ser una lista")
         if not errors:
@@ -700,6 +707,12 @@ def run_stage(
 ) -> int:
     if not DATA.exists():
         print("No existe .kataliarc/. Ejecuta kataliarc init --agent codex.", file=sys.stderr)
+        return 2
+    try:
+        if (DATA / "context.json").is_file():
+            check_context_fields(load_json(DATA / "context.json"))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
         return 2
     if stage == "questions":
         return walton_questions()

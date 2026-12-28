@@ -383,3 +383,37 @@ def test_remote_index_retry_finds_existing_stable_index_key_without_duplicate_up
     result = adapter.index_accepted_adr(filename="ADR-001.md", document="Accepted ADR", attributes={"index_key": index_key})
     assert result["file_id"] == "file-existing"
     assert len(calls) == 1
+
+
+def test_problem_statement_links_measures_to_retained_obstacles_and_reads_legacy(tmp_path, monkeypatch):
+    from kataliarc.adr import render_markdown
+    from jsonschema import Draft202012Validator
+
+    root = initialize(tmp_path, monkeypatch)
+    prepare_analysis(root)
+    context = cli.load_json(root / "context.json")
+    scenario = context["quality_scenarios"][0]
+    scenario["response_measure"] = {"metric": "recovery", "value": 30, "unit": "s"}
+    (root / "context.json").write_text(json.dumps(context))
+    obstacles = [{"id": oid, "scenario_id": scenario["id"]} for oid in ("OBS-01", "OBS-02")]
+    (root / "policies.json").write_text(json.dumps({"obstacles": obstacles, "countermeasures": [], "policies": []}))
+    tactics = cli.load_json(root / "tactics.json")
+    tactics["discarded_obstacles"] = [{"obstacle_id": "OBS-02", "justification": "Duplicate cause."}]
+    (root / "tactics.json").write_text(json.dumps(tactics))
+    [record] = create_proposals(root)
+    sections = record["current_version"]["sections"]
+    assert sections["problem_statement"] == [{
+        "scenario_id": scenario["id"], "description": scenario["description"],
+        "response_measure": scenario["response_measure"], "obstacles": [obstacles[0]],
+    }]
+    assert "architectural_problem" not in sections
+    schema = Draft202012Validator(cli.load_json(root / "schemas/adr.schema.json"))
+    schema.validate(record)
+    for version in [record["current_version"], *record["versions"]]:
+        version["sections"].pop("problem_statement", None)
+        version["sections"]["architectural_problem"] = "Legacy recovery problem"
+    (root / "decisions/ADR-001.json").write_text(json.dumps(record))
+    legacy = load_adr(root, "ADR-001")
+    validate_record(legacy)
+    schema.validate(legacy)
+    assert "Legacy recovery problem" in render_markdown(legacy)
