@@ -107,6 +107,12 @@ def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     prepare_analysis(root)
     tactics_path = root / "tactics.json"
     tactics = json.loads(tactics_path.read_text(encoding="utf-8"))
+    hypotheses = {
+        "obstacles": [{"id": "OBS-01", "scenario_id": "QA-01"}],
+        "countermeasures": [{"id": "CM-01", "obstacle_id": "OBS-01", "strategy": "mitigate"}],
+        "policies": [{"id": "POL-01", "countermeasure_id": "CM-01"}],
+    }
+    (root / "policies.json").write_text(json.dumps(hypotheses), encoding="utf-8")
     tactics["tactics"][0]["satisfies_policy_ids"] = ["POL-01"]
     tactics["tactics"].append({"id": "T-02", "name": "A hypothetical unchosen tactic"})
     tactics["adr_assessments"] = [
@@ -123,7 +129,8 @@ def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     (root / "policy-matches.json").write_text(json.dumps(report), encoding="utf-8")
 
     version = create_proposals(root)[0]["current_version"]
-    assert "policy-matches.json" in version["source_artifacts"]
+    assert {"policy-matches.json", "policies.json"} <= set(version["source_artifacts"])
+    assert version["sections"]["evidence_and_references"]["design_hypotheses"] == hypotheses
     sections = version["sections"]
     assert [item["id"] for item in sections["selected_tactics"]] == ["T-01"]
     refs = sections["evidence_and_references"]["historical_adr_refs"]
@@ -320,7 +327,11 @@ def test_toulmin_retrieves_accepted_katalIarc_and_external_but_filters_proposed(
     evidence = {"evidence_status": "inferencia/hipótesis", "provenance": "agent"}
     (root / "policies.json").write_text(json.dumps({
         "obstacles": [{"id": "OBS-01", "scenario_id": "QA-01", "description": "A replica fails.", **evidence}],
-        "policies": [{"id": "POL-01", "obstacle_id": "OBS-01", "description": "A healthy replica takes over.", **evidence}],
+        "countermeasures": [{
+            "id": "CM-01", "obstacle_id": "OBS-01", "strategy": "reduce",
+            "description": "Limit the duration of the interruption.", **evidence,
+        }],
+        "policies": [{"id": "POL-01", "countermeasure_id": "CM-01", "description": "A healthy replica takes over.", **evidence}],
     }), encoding="utf-8")
     # Create a second valid proposal with a remote-like accepted state without making an API request.
     second = create_proposals(root)[0]

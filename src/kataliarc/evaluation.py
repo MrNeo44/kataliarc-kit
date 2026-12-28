@@ -118,8 +118,8 @@ def evidence_ids(context: dict, tactics: dict, artifacts_dir: Path | None = None
         return found
 
     policies = _read_artifact(artifacts_dir, "policies.json")
-    found.update(_ids(policies.get("policies", [])))
-    found.update(_ids(policies.get("obstacles", [])))
+    for name in ("obstacles", "countermeasures", "policies"):
+        found.update(_ids(policies.get(name, [])))
     found.update(_ids(_read_artifact(artifacts_dir, "repository-analysis.json").get("findings", [])))
     matches = _read_artifact(artifacts_dir, "policy-matches.json")
     found.update(_ids(item for item in matches.get("matches", []) if isinstance(item, dict) and item.get("within_cutoff") is True))

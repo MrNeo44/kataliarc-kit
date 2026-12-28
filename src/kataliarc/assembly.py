@@ -3,6 +3,8 @@
 from collections import defaultdict
 from itertools import product
 
+from .policies import policy_paths
+
 
 _PRIORITIES = {"A": 3, "M": 2, "B": 1}
 _MANDATORY = 4
@@ -69,18 +71,18 @@ def assemble_alternatives(tactics: dict, hypotheses: dict, scenarios: list[dict]
     candidates = defaultdict(set)
     tactic_scenarios = defaultdict(set)
     obstacle_scenarios = {item["id"]: item["scenario_id"] for item in hypotheses["obstacles"]}
-    policy_obstacles = {item["id"]: item["obstacle_id"] for item in hypotheses["policies"]}
+    paths = policy_paths(hypotheses)
     for tactic in tactics["tactics"]:
         for policy_id in tactic.get("satisfies_policy_ids", []):
             tactic_id = tactic["id"]
             candidates[policy_id].add(tactic_id)
-            tactic_scenarios[tactic_id].add(obstacle_scenarios[policy_obstacles[policy_id]])
+            tactic_scenarios[tactic_id].add(paths[policy_id]["scenario_id"])
     if not candidates:
         return [], []
     scenario_ranks = {scenario["id"]: _scenario_rank(scenario) for scenario in scenarios}
     ranks = {tactic: max(scenario_ranks[sid] for sid in ids) for tactic, ids in tactic_scenarios.items()}
     conflicts = _unmitigated_conflicts(tactics.get("tactic_interactions", []), set(ranks))
-    retained_obstacles = {policy_obstacles[policy_id] for policy_id in candidates}
+    retained_obstacles = {paths[policy_id]["obstacle_id"] for policy_id in candidates}
     policies = sorted(candidates)
 
     alternatives = {}
@@ -102,12 +104,13 @@ def assemble_alternatives(tactics: dict, hypotheses: dict, scenarios: list[dict]
 
     assembled = []
     for index, (members, (assignments, losses)) in enumerate(sorted(alternatives.items()), start=1):
-        covered = {policy_obstacles[policy_id] for policy_id in assignments}
+        covered = {paths[policy_id]["obstacle_id"] for policy_id in assignments}
         assembled.append({
             "id": f"ALT-{index:02d}",
             "tactic_ids": list(members),
             "policy_assignments": assignments,
             "covered_obstacle_ids": sorted(covered),
+            "covered_countermeasure_ids": sorted({paths[key]["countermeasure_id"] for key in assignments}),
             "uncovered_scenario_ids": sorted({obstacle_scenarios[item] for item in retained_obstacles - covered}),
             "tradeoffs": [
                 {

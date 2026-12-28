@@ -134,6 +134,7 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
             record.update(scenario_readiness="blocked", blocked_by=blocked[scenario_id]["blocked_by"])
         scenario_records.append(record)
 
+    hypotheses = _source(root, "policies.json", {})
     alternatives = tactics.get("alternatives", [])
     selected_id = decision.get("selected_alternative_id")
     selected = next((item for item in alternatives if item["id"] == selected_id), {})
@@ -176,6 +177,9 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
             "source": ".kataliarc/evaluation.json",
         },
         "evidence_and_references": {
+            **({"design_hypotheses": {
+                name: hypotheses.get(name, []) for name in ("obstacles", "countermeasures", "policies")
+            }} if hypotheses else {}),
             "tactic_catalog_refs": [ref for tactic in tactics.get("tactics", []) for ref in tactic.get("source_refs", [])],
             "historical_adr_refs": _historical_adr_refs(root, tactics),
             "project_refs": context.get("references", []),
@@ -241,7 +245,7 @@ def create_proposals(root: Path, evaluation: dict | None = None) -> list[dict]:
                 return [record]
     sources = [
         "context.md", "context.json", "utility-tree.json", "tactics.json", "evaluation.json",
-        "metamodel/walton-schemes.json", "decision.json", "toulmin-input.json", "policy-matches.json",
+        "metamodel/walton-schemes.json", "decision.json", "toulmin-input.json", "policies.json", "policy-matches.json",
     ]
     version = {"created_at": utc_now(), "sections": sections, "source_artifacts": [name for name in sources if (root / name).is_file()]}
     if pending is not None:

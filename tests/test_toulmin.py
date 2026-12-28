@@ -11,7 +11,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from kataliarc import catalog_search, cli
-from kataliarc.policies import validate_policy_coverage
+from kataliarc.policies import policies_sha256, validate_policy_coverage
 from kataliarc.rag import OpenAIEmbedder, OpenAIVectorStoreRetriever
 from kataliarc.toulmin import (
     QUALITY_MODEL,
@@ -75,10 +75,21 @@ def obstacle(index, description="The current replica stops accepting writes.", s
     }
 
 
-def policy(index, description="Writes reach a healthy replica after a failure.", obstacle_id="OBS-01"):
+def countermeasure(index, description="Limit the effect of an unavailable replica.", obstacle_id="OBS-01", strategy="reduce"):
+    return {
+        "id": f"CM-{index:02d}",
+        "obstacle_id": obstacle_id,
+        "strategy": strategy,
+        "description": description,
+        "evidence_status": "inferencia/hipótesis",
+        "provenance": "agent",
+    }
+
+
+def policy(index, description="Writes reach a healthy replica after a failure.", countermeasure_id="CM-01"):
     return {
         "id": f"POL-{index:02d}",
-        "obstacle_id": obstacle_id,
+        "countermeasure_id": countermeasure_id,
         "description": description,
         "evidence_status": "inferencia/hipótesis",
         "provenance": "agent",
@@ -89,14 +100,18 @@ def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
-def hypotheses(policies=None, obstacles=None):
+def hypotheses(policies=None, obstacles=None, countermeasures=None):
+    obstacles = [obstacle(1)] if obstacles is None else obstacles
+    if countermeasures is None:
+        countermeasures = [countermeasure(index, obstacle_id=item["id"]) for index, item in enumerate(obstacles, start=1)]
     return {
-        "obstacles": obstacles if obstacles is not None else [obstacle(1)],
+        "obstacles": obstacles,
+        "countermeasures": countermeasures,
         "policies": policies if policies is not None else [policy(1)],
     }
 
 
-def policy_project(tmp_path, policies=None, obstacles=None):
+def policy_project(tmp_path, policies=None, obstacles=None, countermeasures=None):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir(exist_ok=True)
     write_json(artifacts / "context.json", {
@@ -109,7 +124,7 @@ def policy_project(tmp_path, policies=None, obstacles=None):
             "mandatory": False,
         }],
     })
-    write_json(artifacts / "policies.json", hypotheses(policies, obstacles))
+    write_json(artifacts / "policies.json", hypotheses(policies, obstacles, countermeasures))
     return artifacts
 
 
@@ -146,6 +161,8 @@ def test_toulmin_design_defers_adr_search_and_match_queries_each_policy(tmp_path
     assert len(report["adr_matches"]) == 2
     assert {item["evidence_id"] for item in report["adr_matches"]} == {evidence["evidence_id"]}
     assert all(item["score"] == 0.82 for item in report["adr_matches"])
+    assert all((item["scenario_id"], item["obstacle_id"], item["countermeasure_id"]) == ("QS-02", "OBS-01", "CM-01")
+               for item in report["adr_matches"])
     assert evidence["attributes"] == {"source_type": "external_adr"}
     assert evidence["historical_claim_status"] == "documentada"
     assert evidence["transfer_to_current_repository_status"] == "inferencia/hipótesis"
@@ -154,7 +171,7 @@ def test_toulmin_design_defers_adr_search_and_match_queries_each_policy(tmp_path
 
 
 def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock_embeddings):
-    policies = [policy(1), policy(2, "Fence the failed replica.", "OBS-02")]
+    policies = [policy(1), policy(2, "Fence the failed replica.", "CM-02")]
     obstacles = [obstacle(1), obstacle(2, "Both replicas attempt to accept writes.")]
     artifacts = policy_project(tmp_path, policies, obstacles)
     context_path = artifacts / "context.json"
@@ -178,7 +195,7 @@ def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock
     assert result["catalog_sha256"] == hashlib.sha256(catalog_path.read_bytes()).hexdigest()
     assert [request["input"] for request in requests] == [
         [near["mechanism"], tied["mechanism"], first["mechanism"]],
-        [item["description"] for item in policies + obstacles],
+        [item["description"] for item in policies + hypotheses(obstacles=obstacles)["countermeasures"] + obstacles],
     ]
     assert result["text_fields"] == ["mechanism"]
     assert [cutoff["selected"] for cutoff in result["cutoffs"]] == [3, 3]
@@ -194,6 +211,7 @@ def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock
 @pytest.mark.parametrize(("threshold", "expected"), [
     (0.90, [
         {"kind": "obstacle", "ids": ["OBS-01", "OBS-02"], "score": 0.9},
+        {"kind": "countermeasure", "ids": ["CM-01", "CM-05"], "score": 0.9},
         {"kind": "policy", "ids": ["POL-01", "POL-02"], "score": 0.9},
     ]),
     (0.901, []),
@@ -201,23 +219,26 @@ def test_matching_uses_only_mechanism_text_and_deduplicates_union(tmp_path, mock
 def test_redundancy_checks_only_siblings_with_inclusive_threshold(tmp_path, mock_embeddings, threshold, expected):
     obstacles = [obstacle(i, f"Obstacle {i}", "QS-02" if i < 4 else "QS-03") for i in range(1, 5)]
     policies = [
-        policy(i, f"Policy {i}", f"OBS-{parent:02d}") for i, parent in enumerate([1, 1, 1, 2, 3, 4], start=1)
+        policy(i, f"Policy {i}", f"CM-{parent:02d}") for i, parent in enumerate([1, 1, 1, 2, 3, 4], start=1)
     ]
-    artifacts = policy_project(tmp_path, policies, obstacles)
+    countermeasures = [countermeasure(i, f"Countermeasure {i}", f"OBS-{parent:02d}")
+                       for i, parent in enumerate((1, 2, 3, 4, 1), start=1)]
+    policies.append(policy(7, "Policy 7", "CM-05"))
+    artifacts = policy_project(tmp_path, policies, obstacles, countermeasures)
     context_path = artifacts / "context.json"
     context = json.loads(context_path.read_text(encoding="utf-8"))
     context["quality_scenarios"].append({"id": "QS-03", "description": "Another simulated scenario"})
     write_json(context_path, context)
     same, near, distinct = [1, 0, 0], [0.9, math.sqrt(1 - 0.9**2), 0], [0, 0, 1]
     vectors = dict(zip(
-        [item["description"] for item in obstacles + policies],
-        [same, near, distinct, same, same, near, distinct, same, distinct, near],
+        [item["description"] for item in obstacles + policies + countermeasures],
+        [same, near, distinct, same, same, near, distinct, same, distinct, near, same, same, same, distinct, same, near],
     ))
     requests = mock_embeddings(lambda desc: vectors.get(desc, distinct))
     report = build_policy_matches(artifacts, {"toulmin": {"redundancy_threshold": threshold}})
     assert report["redundancy_threshold"] == threshold
     assert report["redundancy_warnings"] == expected
-    assert requests[-1]["input"] == [item["description"] for item in policies + obstacles]
+    assert requests[-1]["input"] == [item["description"] for item in policies + countermeasures + obstacles]
 
 
 @pytest.mark.parametrize(("scores", "options", "cut_index", "largest_gap", "selected"), [
@@ -249,17 +270,81 @@ def test_policy_cutoff_records_all_scores_and_emits_only_selected_matches(
     expected_scores = [{"id": identifier, "score": score} for identifier, score in scores_by_id.items()]
     assert report["status"] == "ok"
     assert report["cutoffs"] == [{
+        "scenario_id": "QS-02", "obstacle_id": "OBS-01", "countermeasure_id": "CM-01",
         "policy_id": "POL-01", "method": "largest_gap",
         "k_min": options.get("policy_k_min", 1), "k_max": options.get("policy_k_max", 5), "buffer": 1,
         "cut_index": cut_index, "largest_gap": largest_gap, "selected": selected, "scores": expected_scores,
     }]
     assert report["matches"] == [
         {
-            "id": f"PM-{rank:02d}", "policy_id": "POL-01", "obstacle_id": "OBS-01", "tactic_id": item["id"],
+            "id": f"PM-{rank:02d}", "policy_id": "POL-01", "obstacle_id": "OBS-01",
+            "scenario_id": "QS-02", "countermeasure_id": "CM-01", "tactic_id": item["id"],
             "score": item["score"], "rank": rank, "within_cutoff": True, "embedding_model": "text-embedding-3-small",
         }
         for rank, item in enumerate(expected_scores[:selected], start=1)
     ]
+
+
+def test_hypothetical_enrollment_matches_and_assembles_through_countermeasures(tmp_path, monkeypatch, mock_embeddings):
+    obstacles = [obstacle(1, "Two users request the last seat."), obstacle(2, "A retry submits enrollment twice.")]
+    countermeasures = [
+        countermeasure(1, "Reduce overbooking by serializing enrollment.", strategy="reduce"),
+        countermeasure(2, "Offer another section when enrollment fails.", strategy="mitigate"),
+        countermeasure(3, "Prevent retries from enrolling twice.", obstacle_id="OBS-02", strategy="prevent"),
+    ]
+    policies = [
+        policy(1, "The seat count changes in the enrollment transaction.", "CM-01"),
+        policy(2, "A repeated request returns the original enrollment result.", "CM-03"),
+        policy(3, "Rejection returns alternative sections with available seats.", "CM-02"),
+    ]
+    artifacts = policy_project(tmp_path, policies, obstacles, countermeasures)
+    monkeypatch.setattr(cli, "DATA", artifacts)
+    context_path = artifacts / "context.json"
+    context = cli.load_json(context_path)
+    context["quality_scenarios"][0].update(
+        description="Hypothetical enrollment while students compete for the last seat.",
+    )
+    write_json(context_path, context)
+    tactics = [
+        {"id": "T-01", "name": "Atomic enrollment", "mechanism": "Update seats and enrollment together."},
+        {"id": "T-02", "name": "Idempotent requests", "mechanism": "Return the result saved for the request key."},
+        {"id": "T-03", "name": "Find alternate sections", "mechanism": "Query the sections with available seats."},
+    ]
+    catalog_path = tmp_path / "catalog.json"
+    write_json(catalog_path, {"source": {}, "tactics": tactics})
+    vectors = {}
+    for index, (hypothesis, tactic) in enumerate(zip(policies, tactics)):
+        vector = [int(index == dimension) for dimension in range(3)]
+        vectors[hypothesis["description"]] = vectors[tactic["mechanism"]] = vector
+    for index, item in enumerate(countermeasures):
+        vectors[item["description"]] = [int(index == dimension) for dimension in range(3)]
+    vectors[obstacles[0]["description"]] = [1, 0, 0]
+    vectors[obstacles[1]["description"]] = [0, 1, 0]
+    requests = mock_embeddings(vectors.__getitem__)
+
+    report = build_policy_matches(artifacts, {}, catalog_path=catalog_path)
+    assert report["status"] == "ok"
+    assert {text for request in requests for text in request["input"]} == set(vectors)
+    retained = [match for match in report["matches"] if match["rank"] == 1]
+    assert [(match["policy_id"], match["obstacle_id"], match["tactic_id"]) for match in retained] == [
+        ("POL-01", "OBS-01", "T-01"), ("POL-02", "OBS-02", "T-02"), ("POL-03", "OBS-01", "T-03"),
+    ]
+    write_json(artifacts / "policy-matches.json", report)
+    write_json(artifacts / "tactics.json", {
+        **cli.FILES["tactics.json"],
+        "tactics": [
+            {"id": match["tactic_id"], "satisfies_policy_ids": [match["policy_id"]], "candidate_origin": {
+                "match_type": "policy", "policy_match_ids": [match["id"]],
+            }} for match in retained
+        ],
+    })
+
+    assert cli.toulmin_assemble() == 0
+    [alternative] = cli.load_json(artifacts / "tactics.json")["alternatives"]
+    assert alternative["policy_assignments"] == {"POL-01": "T-01", "POL-02": "T-02", "POL-03": "T-03"}
+    assert alternative["covered_obstacle_ids"] == ["OBS-01", "OBS-02"]
+    assert alternative["uncovered_scenario_ids"] == []
+    assert alternative["covered_countermeasure_ids"] == ["CM-01", "CM-02", "CM-03"]
 
 
 @pytest.mark.parametrize("options", [
@@ -271,8 +356,8 @@ def test_policy_cutoff_records_all_scores_and_emits_only_selected_matches(
     {"policy_buffer": -1},
     {"policy_buffer": 1.5},
     {"obstacle_max_per_scenario": 0},
-    {"policy_max_per_obstacle": 0},
-    {"policy_max_per_obstacle": True},
+    {"countermeasure_max_per_obstacle": 0},
+    {"policy_max_per_countermeasure": True},
     {"redundancy_threshold": "0.9"},
     {"redundancy_threshold": 1.01},
     {"embedding_model": ""},
@@ -288,17 +373,23 @@ def test_invalid_policy_config_is_rejected_before_embedding(tmp_path, monkeypatc
 @pytest.mark.parametrize(("items", "options", "message"), [
     (hypotheses(obstacles=[]), {}, "QS-02 requires 1 to 4 obstacles"),
     (hypotheses(obstacles=[obstacle(1), obstacle(2)]), {"obstacle_max_per_scenario": 1}, "QS-02 requires 1 to 1 obstacles, found 2"),
-    (hypotheses(policies=[]), {}, "OBS-01 requires 1 to 3 policies"),
-    (hypotheses([policy(1), policy(2)]), {"policy_max_per_obstacle": 1}, "OBS-01 requires 1 to 1 policies, found 2"),
+    (hypotheses(countermeasures=[]), {}, "OBS-01 requires 1 to 3 countermeasures"),
+    (hypotheses(countermeasures=[countermeasure(1), countermeasure(2)]), {"countermeasure_max_per_obstacle": 1},
+     "OBS-01 requires 1 to 1 countermeasures, found 2"),
+    (hypotheses(policies=[]), {}, "CM-01 requires 1 to 3 policies"),
+    (hypotheses([policy(1), policy(2)]), {"policy_max_per_countermeasure": 1}, "CM-01 requires 1 to 1 policies, found 2"),
     (hypotheses(obstacles=[obstacle(1, scenario_id="QS-99")]), {}, "unknown scenario QS-99"),
-    (hypotheses([policy(1, obstacle_id="OBS-99")]), {}, "unknown obstacle OBS-99"),
+    (hypotheses(countermeasures=[countermeasure(1, obstacle_id="OBS-99")]), {}, "unknown obstacle OBS-99"),
+    (hypotheses([policy(1, countermeasure_id="CM-99")]), {}, "unknown countermeasure CM-99"),
     (hypotheses(obstacles=[obstacle(1), obstacle(1)]), {}, "duplicate obstacle ID OBS-01"),
     (hypotheses([policy(1), policy(1)]), {}, "duplicate policy ID POL-01"),
+    (hypotheses(countermeasures=[countermeasure(1), countermeasure(1)]), {}, "duplicate countermeasure ID CM-01"),
+    (hypotheses(countermeasures=[countermeasure(1, strategy="change_scenario")]), {}, ".strategy"),
     (hypotheses([{**policy(1), "evidence_status": "documentada"}]), {}, "inferencia/hipótesis"),
     (hypotheses(obstacles=[{**obstacle(1), "provenance": "user"}]), {}, "agent"),
     (hypotheses([policy(1, description="  ")]), {}, ".description"),
     (hypotheses([{**policy(1), "id": "POL-1"}]), {}, ".id"),
-    ({"policies": [policy(1)]}, {}, "'obstacles' is a required property"),
+    ({"countermeasures": [countermeasure(1)], "policies": [policy(1)]}, {}, "'obstacles' is a required property"),
 ])
 def test_match_validates_hypotheses_before_retrieval(tmp_path, monkeypatch, items, options, message):
     artifacts = policy_project(tmp_path)
@@ -316,12 +407,12 @@ def test_legacy_per_scenario_limit_warns_and_aliases_the_obstacle_limit(tmp_path
     with pytest.warns(FutureWarning, match="mechanism_max_per_scenario is deprecated"):
         selection = build_toulmin_input(artifacts, tmp_path, config)["policy_selection"]
     assert selection["obstacle_max_per_scenario"] == expected
-    assert selection["policy_max_per_obstacle"] == 3
+    assert selection["countermeasure_max_per_obstacle"] == 3
+    assert selection["policy_max_per_countermeasure"] == 3
     assert "mechanism_max_per_scenario" not in selection
 
 
 @pytest.mark.parametrize(("old", "new", "alias_value", "explicit_value"), [
-    ("mechanism_max_per_obstacle", "policy_max_per_obstacle", 2, 4),
     ("mechanism_k_min", "policy_k_min", 2, 3),
     ("mechanism_k_max", "policy_k_max", 4, 5),
     ("mechanism_buffer", "policy_buffer", 0, 2),
@@ -348,6 +439,35 @@ def test_match_preserves_no_rag_from_legacy_prepared_input(tmp_path, monkeypatch
     assert report["status"] == "skipped"
 
 
+@pytest.mark.parametrize("old_limit", ["policy_max_per_obstacle", "mechanism_max_per_obstacle"])
+def test_match_requires_migrating_old_per_obstacle_policy_limit(tmp_path, monkeypatch, capsys, old_limit):
+    artifacts = policy_project(tmp_path)
+    monkeypatch.setattr(cli, "DATA", artifacts)
+    message = f"replace {old_limit} with countermeasure_max_per_obstacle and policy_max_per_countermeasure"
+    config_path = artifacts / "config.json"
+    write_json(config_path, {"toulmin": {old_limit: 2}})
+
+    assert cli.toulmin_match(rag_enabled=False) == 2
+    assert message in capsys.readouterr().err
+    with pytest.raises(ValueError, match=message):
+        build_toulmin_input(artifacts, tmp_path, cli.load_json(config_path))
+
+    write_json(config_path, {})
+    write_json(artifacts / "toulmin-input.json", {"policy_selection": {old_limit: 2}})
+    assert cli.toulmin_match(rag_enabled=False) == 2
+    assert message in capsys.readouterr().err
+    assert not (artifacts / "policy-matches.json").exists()
+
+
+def test_validate_rejects_retired_limit_before_any_hypotheses(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "DATA", tmp_path)
+    for name, data in cli.FILES.items():
+        write_json(tmp_path / name, data)
+    write_json(tmp_path / "config.json", {"toulmin": {"policy_max_per_obstacle": 3}})
+    assert cli.validate() == 1
+    assert "replace policy_max_per_obstacle" in capsys.readouterr().err
+
+
 def test_iso_25010_attributes_are_normalized_for_scenario_metadata():
     characteristics = QUALITY_MODEL["characteristics"]
     assert len(characteristics) == 9
@@ -370,7 +490,7 @@ def test_catalog_embedding_cache_refreshes_when_hash_model_or_text_fields_change
     cache_path = artifacts / "cache" / "catalog-embeddings.json"
 
     build_policy_matches(artifacts, config, catalog_path=catalog_path)
-    assert requests[1]["input"] == [policy(1)["description"], obstacle(1)["description"]]
+    assert requests[1]["input"] == [policy(1)["description"], countermeasure(1)["description"], obstacle(1)["description"]]
     assert len(requests) == 2
     build_policy_matches(artifacts, config, catalog_path=catalog_path)
     assert len(requests) == 3
@@ -489,14 +609,17 @@ def test_match_warns_and_skips_policies_after_adr_query_budget(tmp_path, mock_em
     assert match["rag"]["warnings"] == ["RAG query limit reached. Skipped policies: POL-02, POL-03."]
 
 
-def test_match_skips_discarded_policies_and_policies_of_discarded_obstacles(tmp_path, mock_embeddings):
+def test_adr_matching_skips_policies_of_discarded_hypotheses(tmp_path, mock_embeddings):
     artifacts = policy_project(
-        tmp_path, [policy(1), policy(2), policy(3, obstacle_id="OBS-02")], [obstacle(1), obstacle(2)],
+        tmp_path, [policy(1), policy(2), policy(3, countermeasure_id="CM-02"), policy(4, countermeasure_id="CM-03")],
+        [obstacle(1), obstacle(2)],
+        [countermeasure(1), countermeasure(2, obstacle_id="OBS-02"), countermeasure(3)],
     )
     mock_embeddings(lambda text: [1, 0])
     config = {"rag": {"enabled": True, "vector_store_id": "vs-test"}}
     write_json(artifacts / "tactics.json", {
         "discarded_policies": [{"policy_id": "POL-02", "justification": "Redundant policy."}],
+        "discarded_countermeasures": [{"countermeasure_id": "CM-03", "justification": "Mitigation is unnecessary."}],
         "discarded_obstacles": [{"obstacle_id": "OBS-02", "justification": "Obstacle outside the agreed scope."}],
     })
     retriever = FakeRetriever()
@@ -632,15 +755,15 @@ def test_vector_store_adapter_posts_to_search_endpoint_with_bounded_request():
         "en", "Do not ask the user again.", "Do not restate catalog tactics or ADR content",
         "After the cutoff, do not use scores to prefer one tactic over another.",
         "A tactic gains no additional support from appearing for several policies.",
-        "what must hold in the system",
-        "scenario → obstacle → policy → match (score) → tactic and its mechanism",
+        "characteristics the solution must have",
+        "scenario → obstacle → countermeasure → policy → match (score) → tactic and its mechanism",
     ),
     (
         "es", "No vuelvas a preguntar al usuario.", "No repitas tácticas del catálogo ni contenido de los ADR",
         "Después del corte, no uses puntuaciones para preferir una táctica sobre otra.",
         "Recuperar una táctica mediante varias políticas no le da más respaldo.",
-        "qué debe cumplirse en el sistema",
-        "escenario → obstáculo → política → coincidencia (puntuación) → táctica y su mecanismo",
+        "qué características debe tener la solución",
+        "escenario → obstáculo → contramedida → política → coincidencia (puntuación) → táctica y su mecanismo",
     ),
 ])
 def test_design_prompt_orders_obstacles_and_policies_before_adrs(
@@ -659,7 +782,8 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
     ))
     assert "obstacle_max_per_scenario" in obstacles_step
     assert all(fragment in policies_step for fragment in (
-        "policy_max_per_obstacle", "policies.json", "OBS-NN", "POL-NN", policy_wording,
+        "countermeasure_max_per_obstacle", "policy_max_per_countermeasure", "policies.json",
+        "OBS-NN", "CM-NN", "POL-NN", "countermeasure_id", "prevent", "reduce", "mitigate", policy_wording,
     ))
     assert all(fragment in match_step for fragment in ("kataliarc toulmin match", "--no-rag", "redundancy_resolutions"))
     assert re.findall(r"(?<!–)\bQ[1-5](?= )", review_step) == ["Q1", "Q2", "Q3", "Q4", "Q5"]
@@ -735,7 +859,8 @@ def test_design_cli_prepares_inputs_and_invokes_provider_only_for_design(tmp_pat
         "status": "pending",
         "embedding_model": "text-embedding-3-small",
         "obstacle_max_per_scenario": 4,
-        "policy_max_per_obstacle": 3,
+        "countermeasure_max_per_obstacle": 3,
+        "policy_max_per_countermeasure": 3,
         "redundancy_threshold": 0.90,
         "policy_k_min": 1,
         "policy_k_max": 5,
@@ -945,6 +1070,29 @@ def test_legacy_mechanisms_file_prompts_rename(tmp_path, monkeypatch, capsys):
     assert legacy_path.read_bytes() == previous
 
 
+@pytest.mark.parametrize("legacy_field", ["countermeasures", "obstacle_id"])
+def test_legacy_policies_file_prompts_migration(tmp_path, monkeypatch, capsys, legacy_field):
+    artifacts = policy_project(tmp_path)
+    monkeypatch.setattr(cli, "DATA", artifacts)
+    path = artifacts / "policies.json"
+    data = cli.load_json(path)
+    if legacy_field == "countermeasures":
+        del data["countermeasures"]
+    else:
+        del data["policies"][0]["countermeasure_id"]
+        data["policies"][0]["obstacle_id"] = "OBS-01"
+    write_json(path, data)
+    previous = path.read_bytes()
+    message = "Add a countermeasures array with CM-NN IDs and replace obstacle_id on each policy with countermeasure_id"
+
+    assert cli.toulmin_match(rag_enabled=False) == 2
+    assert message in capsys.readouterr().err
+    with pytest.raises(ValueError, match=message):
+        build_toulmin_input(artifacts, tmp_path, {})
+    assert not (artifacts / "policy-matches.json").exists()
+    assert path.read_bytes() == previous
+
+
 def test_match_help_describes_policy_satisfaction(capsys):
     with pytest.raises(SystemExit) as result:
         cli.build_parser().parse_args(["toulmin", "match", "--help"])
@@ -957,7 +1105,7 @@ def test_validate_checks_alternative_coverage_against_members_and_current_matche
 ):
     monkeypatch.chdir(tmp_path)
     cli.init("codex")
-    policies = [policy(1), policy(2, "Fence the failed replica.", "OBS-02")]
+    policies = [policy(1), policy(2, "Fence the failed replica.", "CM-02")]
     obstacles = [obstacle(1), obstacle(2, "Both replicas try to accept writes.")]
     data = hypotheses(policies, obstacles)
     artifacts = policy_project(tmp_path, policies, obstacles)
@@ -1006,7 +1154,7 @@ def reviewed_obstacle_design(tmp_path, mock_embeddings):
     ]
     policies = [
         policy(1, "limitar cuántas se procesan a la vez"),
-        policy(2, "reutilizar el resultado de lecturas recientes", "OBS-02"),
+        policy(2, "reutilizar el resultado de lecturas recientes", "CM-02"),
         policy(3, "repartir la carga entre más instancias"),
     ]
     data = hypotheses(policies, obstacle_items)
@@ -1020,6 +1168,7 @@ def reviewed_obstacle_design(tmp_path, mock_embeddings):
     write_json(catalog_path, {"source": {}, "tactics": catalog})
     basis = ([1, 0, 0], [0, 1, 0], [0, 0, 1])
     vectors = {
+        **{item["description"]: vector for item, vector in zip(data["countermeasures"], basis)},
         **{item["description"]: vector for item, vector in zip(obstacle_items, basis)},
         **{item["description"]: vector for item, vector in zip(policies, basis)},
         **{tactic["mechanism"]: vector for tactic, vector in zip(catalog, basis)},
@@ -1175,7 +1324,7 @@ def test_every_tactic_satisfying_a_policy_needs_its_own_support(tactics_sharing_
     assert any(message in error for error in validate_policy_coverage(tactics, data, report))
 
 
-def test_retained_policies_need_a_tactic_and_retained_obstacles_need_a_policy(reviewed_obstacle_design):
+def test_retained_hypotheses_need_supported_children(reviewed_obstacle_design):
     tactics, data, report = reviewed_obstacle_design
     tactics["tactics"].pop()
     tactics["alternatives"].pop()
@@ -1186,9 +1335,37 @@ def test_retained_policies_need_a_tactic_and_retained_obstacles_need_a_policy(re
     assert validate_policy_coverage(tactics, data, report) == []
     tactics["discarded_policies"].append({"policy_id": "POL-01", "justification": "The queue cannot accept a cap."})
     tactics["tactics"].pop(0)
-    assert "retained obstacle OBS-01 needs at least one retained policy" in " ".join(
+    assert "retained countermeasure CM-01 needs at least one retained policy" in " ".join(
         validate_policy_coverage(tactics, data, report)
     )
+    tactics["discarded_countermeasures"] = [{"countermeasure_id": "CM-01", "justification": "No policy remains."}]
+    assert "retained obstacle OBS-01 needs at least one retained countermeasure" in " ".join(
+        validate_policy_coverage(tactics, data, report)
+    )
+
+
+def test_countermeasure_resolution_checks_retained_siblings_and_discards(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    duplicate = countermeasure(3, "Bound the queue before it overloads.")
+    data["countermeasures"].append(duplicate)
+    data["policies"].append(policy(4, "Arrivals stay below the service limit.", "CM-03"))
+    report["policies_sha256"] = policies_sha256(data)
+    report["redundancy_warnings"] = [{"kind": "countermeasure", "ids": ["CM-01", "CM-03"], "score": 0.99}]
+    tactics["redundancy_resolutions"] = [{
+        "ids": ["CM-01", "CM-03"], "action": "merged", "justification": "Both controls limit the same queue.",
+    }]
+    assert "still retains both hypotheses" in " ".join(validate_policy_coverage(tactics, data, report))
+    tactics["discarded_countermeasures"] = [{"countermeasure_id": "CM-03", "justification": "Merged into CM-01."}]
+    assert validate_policy_coverage(tactics, data, report) == []
+    tactics["discarded_countermeasures"][0]["justification"] = "  "
+    assert "justification" in " ".join(validate_policy_coverage(tactics, data, report))
+
+
+def test_catalog_match_must_reference_the_correct_countermeasure(reviewed_obstacle_design):
+    tactics, data, report = reviewed_obstacle_design
+    match = report["matches"][0]
+    match["countermeasure_id"] = "CM-02"
+    assert f"no current match {match['id']}" in " ".join(validate_policy_coverage(tactics, data, report))
 
 
 def test_redundancy_warnings_need_a_unique_resolution(reviewed_obstacle_design):

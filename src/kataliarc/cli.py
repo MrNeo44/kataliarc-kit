@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 from .adapters import ADAPTERS, get_adapter
 from .assembly import DEFAULT_ALTERNATIVES_WARNING, assemble_alternatives
 from .catalog_search import policy_settings
-from .policies import policies_path, validate_policies, validate_policy_coverage
+from .policies import load_policies, policies_path, validate_policies, validate_policy_coverage
 from .providers import AgentProvider, AgentResult
 from .wizard import AGENTS, clear_terminal, play_retro_music, render_banner, select_agent, select_language, select_choice
 from .management import MANIFEST, doctor as run_doctor, update as run_update
@@ -327,7 +327,7 @@ def _load_policy_inputs(path: Path) -> tuple[dict, dict, list[dict], dict]:
         raise ValueError("config.json: expected a JSON object")
     settings = policy_settings(config)
     scenarios, _, _ = collect_scenarios(DATA)
-    hypotheses = load_json(path)
+    hypotheses = load_policies(path)
     errors = validate_policies(hypotheses, scenarios, settings)
     if errors:
         raise ValueError("\n".join(errors))
@@ -346,8 +346,17 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
     except ValueError as exc:
         return [str(exc)]
     if not path.exists():
+        config_path = DATA / "config.json"
+        if config_path.is_file():
+            try:
+                config = load_json(config_path)
+                if not isinstance(config, dict):
+                    return ["config.json: expected a JSON object"]
+                policy_settings(config)
+            except ValueError as exc:
+                return [str(exc)]
         covers_hypotheses = any(
-            isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_mechanism_ids" in item)
+            isinstance(item, dict) and ("covered_obstacle_ids" in item or "covered_countermeasure_ids" in item or "covered_mechanism_ids" in item)
             for item in tactics.get("alternatives", [])
         )
         origins = (item.get("candidate_origin") for item in tactics.get("tactics", []) if isinstance(item, dict))
@@ -362,9 +371,10 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
             for item in tactics.get("tactics", [])
         )
         if covers_hypotheses or has_policy_origins or has_policy_assignments or {
-            "discarded_mechanisms", "discarded_policies", "discarded_obstacles", "redundancy_resolutions", "discarded_alternatives",
+            "discarded_mechanisms", "discarded_policies", "discarded_countermeasures", "discarded_obstacles",
+            "redundancy_resolutions", "discarded_alternatives",
         }.intersection(tactics) or tactics.get("adr_assessments"):
-            return ["tactics.json: obstacle and policy references require policies.json"]
+            return ["tactics.json: obstacle, countermeasure, and policy references require policies.json"]
         return []
     try:
         _, hypotheses, scenarios, report = _load_policy_inputs(path)

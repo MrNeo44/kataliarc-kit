@@ -24,17 +24,23 @@ def project(tmp_path, monkeypatch):
         for name, initial in cli.FILES.items():
             _write(root / name, initial)
         scenarios = []
-        hypotheses = {"obstacles": [], "policies": []}
+        hypotheses = {"obstacles": [], "countermeasures": [], "policies": []}
         tactics = {}
         evidence = {"evidence_status": "inferencia/hipótesis", "provenance": "agent"}
         for index, choices in enumerate(candidates, start=1):
-            scenario, obstacle, policy = (f"{prefix}-{index:02d}" for prefix in ("QS", "OBS", "POL"))
+            scenario, obstacle, countermeasure, policy = (f"{prefix}-{index:02d}" for prefix in ("QS", "OBS", "CM", "POL"))
             scenarios.append({
                 "id": scenario, "description": f"Hypothetical scenario {index}", "quality_attribute": "availability",
                 "priority": priorities[index - 1] if index <= len(priorities) else "pendiente", "mandatory": index in mandatory,
             })
             hypotheses["obstacles"].append({"id": obstacle, "scenario_id": scenario, "description": f"Obstacle {index}", **evidence})
-            hypotheses["policies"].append({"id": policy, "obstacle_id": obstacle, "description": f"Policy {index}", **evidence})
+            hypotheses["countermeasures"].append({
+                "id": countermeasure, "obstacle_id": obstacle, "strategy": "prevent",
+                "description": f"Countermeasure {index}", **evidence,
+            })
+            hypotheses["policies"].append({
+                "id": policy, "countermeasure_id": countermeasure, "description": f"Policy {index}", **evidence,
+            })
             for tactic in choices:
                 record = tactics.setdefault(tactic, {
                     "id": tactic, "satisfies_policy_ids": [],

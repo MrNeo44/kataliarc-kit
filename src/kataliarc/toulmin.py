@@ -11,8 +11,8 @@ import unicodedata
 from typing import Protocol
 from warnings import warn
 
-from .catalog_search import _largest_gap_cutoff, match_catalog, policy_settings
-from .policies import policies_path, policies_sha256, validate_policies
+from .catalog_search import _largest_gap_cutoff, check_retired_policy_limits, match_catalog, policy_settings
+from .policies import load_policies, policies_path, policies_sha256, policy_obstacle_ids, policy_paths, validate_policies
 from .models import blocked_scenarios
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_policy_adr_settings
 from .repository import analyze_repository
@@ -220,15 +220,20 @@ def _adr_query_policies(artifacts_dir: Path, hypotheses: dict) -> list[dict]:
     if not isinstance(tactics, dict):
         return policies
     discarded = {}
-    for kind, field in (("policy", "discarded_policies"), ("obstacle", "discarded_obstacles")):
+    for kind, field in (
+        ("policy", "discarded_policies"), ("countermeasure", "discarded_countermeasures"), ("obstacle", "discarded_obstacles"),
+    ):
         items = tactics.get(field, [])
         key = f"{kind}_id"
         discarded[kind] = {
             item[key] for item in items if isinstance(item, dict) and isinstance(item.get(key), str)
         } if isinstance(items, list) else set()
+    policy_obstacles = policy_obstacle_ids(hypotheses)
     return [
         policy for policy in policies
-        if policy["id"] not in discarded["policy"] and policy["obstacle_id"] not in discarded["obstacle"]
+        if policy["id"] not in discarded["policy"]
+        and policy["countermeasure_id"] not in discarded["countermeasure"]
+        and policy_obstacles[policy["id"]] not in discarded["obstacle"]
     ]
 
 
@@ -282,10 +287,11 @@ def _retrieve_policy_adrs(
     successful = 0
     k_min, k_max, buffer = (settings[key] for key in ("adr_k_min", "adr_k_max", "adr_buffer"))
     min_score = settings["adr_min_score"]
+    paths = policy_paths(hypotheses)
     for index, policy in enumerate(policies, start=1):
         query_id = f"RAG-Q{index:03d}"
         policy_id = policy["id"]
-        query = {"id": query_id, "route": "policy_to_adr", "policy_id": policy_id, "query": policy["description"]}
+        query = {"id": query_id, "route": "policy_to_adr", **paths[policy_id], "query": policy["description"]}
         try:
             found = retriever.search(query["query"], max_results=settings["adr_candidates_per_query"])
             ranked = _merge_hits(_accepted_adr_hits(found, artifacts_dir), query_id, policy_id, retrieval["warnings"])
@@ -300,7 +306,7 @@ def _retrieve_policy_adrs(
         )
         selected = sum(item["score"] >= min_score for item in ranked[:gap_selected])
         cutoffs.append({
-            "policy_id": policy_id, "method": "largest_gap", "k_min": k_min, "k_max": k_max, "buffer": buffer,
+            **paths[policy_id], "method": "largest_gap", "k_min": k_min, "k_max": k_max, "buffer": buffer,
             "min_score": min_score, "cut_index": cut_index, "gap_selected": gap_selected, "selected": selected,
             "largest_gap": round(largest_gap, 4) if largest_gap is not None else None, "scores": scores,
         })
@@ -311,7 +317,7 @@ def _retrieve_policy_adrs(
             attributes = item.get("attributes")
             adr_id = attributes.get("adr_id") if isinstance(attributes, dict) else None
             matches.append({
-                "id": f"AM-{len(matches) + 1:02d}", "policy_id": policy_id, "evidence_id": evidence_id,
+                "id": f"AM-{len(matches) + 1:02d}", **paths[policy_id], "evidence_id": evidence_id,
                 "score": item["score"], "rank": rank, "within_cutoff": kept,
                 "filename": item.get("filename"), "adr_id": item.get("adr_id") or adr_id,
             })
@@ -347,7 +353,9 @@ def build_toulmin_input(
     max_findings: int = 80,
 ) -> dict:
     """Inspect a target repository and prepare the scenarios for policy selection."""
-    policies_path(artifacts_dir)
+    path = policies_path(artifacts_dir)
+    if path.is_file():
+        load_policies(path)
     selection = {"status": "pending", **policy_settings(config), "rag_enabled": _matching_enabled(config)}
     repository = analyze_repository(repository_path, max_findings=max_findings)
     scenarios, constraints, open_questions = collect_scenarios(artifacts_dir)
@@ -383,7 +391,7 @@ def build_policy_matches(
     path = policies_path(artifacts_dir)
     settings = policy_settings(config)
     scenarios, _, _ = collect_scenarios(artifacts_dir)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = load_policies(path)
     errors = validate_policies(data, scenarios, settings)
     if errors:
         raise ValueError("\n".join(errors))
@@ -399,6 +407,7 @@ def build_policy_matches(
     selection = prepared.get("policy_selection", prepared.get("mechanism_selection", {}))
     if not isinstance(selection, dict):
         raise ValueError("toulmin-input.json: expected a policy_selection object")
+    check_retired_policy_limits(selection, "toulmin-input.json policy_selection")
     enabled = rag_enabled and _matching_enabled(config) and selection.get("rag_enabled", True)
     adr_settings = load_policy_adr_settings(config, artifacts_dir.parent)
     adr_settings["enabled"] = enabled and adr_settings["enabled"]
@@ -459,12 +468,15 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             "c1. For each scenario, describe what could prevent its response measure from being met under the stated stimulus and "
             "environment. Record 1 to policy_selection.obstacle_max_per_scenario obstacles (default 4). "
             "Write one obstacle per distinct cause without restating the scenario.\n"
-            "c2. For each obstacle, write 1–3 architectural policies: what must hold in the system to remove it, phrased so that a "
-            "catalog tactic's mechanism could satisfy it, naming no tactic. Policies of one obstacle are alternative ways to remove it. "
-            "Use policy_selection.policy_max_per_obstacle as the configured upper bound. "
+            "c2. For each obstacle, write at least one countermeasure, up to policy_selection.countermeasure_max_per_obstacle (default 3). "
+            "Use a distinct perspective for each one. Choose strategy prevent, reduce, or mitigate. State what must hold as a result. "
+            "Countermeasures address the obstacle through the design. Bring proposed scenario changes back to Pohl. "
+            "For each countermeasure, write at least one architectural policy, up to policy_selection.policy_max_per_countermeasure (default 3). "
+            "State the characteristics the solution must have so a catalog tactic's mechanism could satisfy the policy. Keep tactic names out of policies. "
             "Save .kataliarc/policies.json using policies.schema.json. "
-            "In obstacles use id OBS-NN and scenario_id. In policies use id POL-NN and obstacle_id. "
-            'In both arrays set description, evidence_status "inferencia/hipótesis", and provenance "agent".\n'
+            "In obstacles use id OBS-NN and scenario_id. In countermeasures use id CM-NN, obstacle_id, and strategy. "
+            "In policies use id POL-NN and countermeasure_id. "
+            'In all three arrays set description, evidence_status "inferencia/hipótesis", and provenance "agent".\n'
             "c3. Run `kataliarc toulmin match` to retrieve tactics and historical ADRs by policy. Add `--no-rag` if policy_selection.rag_enabled is false. "
             "Resolve every pair in redundancy_warnings under tactics.json redundancy_resolutions with ids, action (merged or kept), and "
             "justification. When merging, preserve the original hypothesis records and record the duplicate as discarded.\n"
@@ -496,10 +508,12 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             "Apply Q1–Q5 to any tactics first identified during ADR review. "
             "After both reviews, keep every tactic that passes Q1–Q5 for a policy. Several tactics may satisfy the same policy. "
             "Record each kept tactic with satisfies_policy_ids and its support. Do not choose among them here. "
-            "If a policy needs two tactics together, split it for the distinct causes and rerun matching and review. Keep at least one policy per retained obstacle. "
+            "If a policy needs two tactics together, split it into two policies of the same countermeasure. Rerun matching and review. "
+            "Each kept obstacle needs at least one countermeasure. Each kept countermeasure needs at least one policy. "
             "Keep every generalized_to target in tactics.json. Reserve satisfies_policy_ids, candidate_origin, and alternative membership "
             "for tactics that pass Q1–Q5 for at least one policy. "
-            "Preserve the hypotheses and record discarded_obstacles and discarded_policies with their IDs and justifications. "
+            "Preserve the hypotheses and record discarded_obstacles, discarded_countermeasures, and discarded_policies with their IDs and justifications. "
+            "Discarding an obstacle sets aside its countermeasures. Discarding a countermeasure sets aside its policies. "
             "For candidate_origin, use match_type policy with a current within-cutoff match in policy_match_ids or the kept ADR evidence "
             "in adr_evidence_ids for each satisfied policy, or derived with its originating policy_id and a justification for all satisfied policies. "
             "Keep design based on noncritical assumptions provisional. "
@@ -508,10 +522,10 @@ def build_design_prompt(input_path: Path, language: str) -> str:
             "At T3, run `kataliarc toulmin assemble` to generate every combination in ID order and resolve clashes using the priorities recorded in context.json. "
             "Each alternative uses one tactic per policy it relies on. Use exactly the generated alternatives in their recorded order and preserve their trade-offs. "
             "Answer questions 12–16 from the Toulmin skill for each generated alternative in .kataliarc/alternatives.md. "
-            "Reference its covered_obstacle_ids, uncovered_scenario_ids, and trade-offs so Walton can assess its consequences for every scenario. "
-            "At T4, cite scenario → obstacle → policy → match (score) → tactic and its mechanism in backing for catalog tactics. "
+            "Reference its covered_obstacle_ids, covered_countermeasure_ids, uncovered_scenario_ids, and trade-offs so Walton can assess its consequences for every scenario. "
+            "At T4, cite scenario → obstacle → countermeasure → policy → match (score) → tactic and its mechanism in backing for catalog tactics. "
             "If the catalog tactic came from ADR generalization, cite the ADR match in this trace. "
-            "For a derived tactic, cite the obstacle, policy, tactic's mechanism, and derivation evidence. "
+            "For a derived tactic, cite the scenario, obstacle, countermeasure, policy, tactic's mechanism, and derivation evidence. "
             "Cite kept ADR fragments by evidence_id in backing when they support the tactic and in rebuttal when they warn against it. "
             "Name any partly resolved obstacle in rebuttal. "
             "A score explains retrieval only. "
@@ -544,11 +558,15 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         "c1. Para cada escenario, describe qué podría impedir alcanzar su medida de respuesta bajo el estímulo y el entorno indicados. "
         "Registra entre 1 y policy_selection.obstacle_max_per_scenario obstáculos (4 por defecto). "
         "Escribe un obstáculo por causa distinta sin repetir el escenario.\n"
-        "c2. Por cada obstáculo, escribe entre 1 y 3 políticas arquitectónicas. Indica qué debe cumplirse en el sistema para eliminarlo, "
-        "de modo que el mecanismo de una táctica del catálogo pueda satisfacer la política, sin nombrar ninguna táctica. "
-        "Las políticas de un obstáculo son formas alternativas de eliminarlo. Usa policy_selection.policy_max_per_obstacle como límite configurado. "
-        "Guarda .kataliarc/policies.json según policies.schema.json. En obstacles usa id OBS-NN y scenario_id. En policies usa id POL-NN y obstacle_id. "
-        'En ambas listas registra description, evidence_status "inferencia/hipótesis" y provenance "agent".\n'
+        "c2. Por cada obstáculo, escribe al menos una contramedida, hasta policy_selection.countermeasure_max_per_obstacle (3 por defecto). "
+        "Usa una perspectiva distinta para cada una. Elige strategy prevent, reduce o mitigate e indica qué debe cumplirse como resultado. "
+        "Las contramedidas abordan el obstáculo mediante el diseño. Devuelve a Pohl cualquier cambio de escenario. "
+        "Por cada contramedida, escribe al menos una política arquitectónica, hasta policy_selection.policy_max_per_countermeasure (3 por defecto). "
+        "Indica qué características debe tener la solución para que el mecanismo de una táctica del catálogo cumpla la política. "
+        "Deja los nombres de las tácticas fuera de las políticas. Guarda .kataliarc/policies.json según policies.schema.json. "
+        "En obstacles usa id OBS-NN y scenario_id. En countermeasures usa id CM-NN, obstacle_id y strategy. "
+        "En policies usa id POL-NN y countermeasure_id. "
+        'En las tres listas registra description, evidence_status "inferencia/hipótesis" y provenance "agent".\n'
         "c3. Ejecuta `kataliarc toulmin match` para recuperar tácticas y ADR históricos por política. Agrega `--no-rag` si policy_selection.rag_enabled es false. "
         "Resuelve cada par de redundancy_warnings en redundancy_resolutions de tactics.json con ids, action (merged o kept) y justification. "
         "Si fusionas el par, conserva los registros originales y registra el duplicado como descartado.\n"
@@ -581,10 +599,12 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         "Aplica Q1–Q5 a las tácticas identificadas durante la revisión de ADR. "
         "Después de ambas revisiones, conserva todas las tácticas que pasen Q1–Q5 para una política. Varias tácticas pueden satisfacer la misma política. "
         "Registra cada táctica conservada con satisfies_policy_ids y su respaldo. No elijas entre ellas todavía. "
-        "Si una política requiere dos tácticas juntas, divídela por causa y repite la búsqueda y revisión. Conserva al menos una política por obstáculo retenido. "
+        "Si una política requiere dos tácticas juntas, divídela en dos políticas de la misma contramedida. Repite la búsqueda y revisión. "
+        "Cada obstáculo retenido necesita al menos una contramedida. Cada contramedida retenida necesita al menos una política. "
         "Mantén cada táctica citada en generalized_to dentro de tactics.json. Reserva satisfies_policy_ids, candidate_origin y la inclusión en alternativas "
         "para las tácticas que pasen Q1–Q5 para al menos una política. "
-        "Preserva las hipótesis y registra discarded_obstacles y discarded_policies con sus IDs y justificaciones. "
+        "Preserva las hipótesis y registra discarded_obstacles, discarded_countermeasures y discarded_policies con sus IDs y justificaciones. "
+        "Al descartar un obstáculo, deja de lado sus contramedidas. Al descartar una contramedida, deja de lado sus políticas. "
         "En candidate_origin, usa match_type policy con una coincidencia vigente dentro del corte en policy_match_ids o evidencia de ADR conservada "
         "en adr_evidence_ids por cada política satisfecha, o derived con el policy_id de origen y una justificación para todas las políticas satisfechas. "
         "Mantén provisional el diseño basado en supuestos no críticos. "
@@ -593,10 +613,10 @@ def build_design_prompt(input_path: Path, language: str) -> str:
         "En T3, ejecuta `kataliarc toulmin assemble` para generar todas las combinaciones por ID y resolver los conflictos según las prioridades de context.json. "
         "Cada alternativa usa una táctica por cada política en la que se apoya. Usa las alternativas generadas en el orden registrado y conserva sus trade-offs. "
         "Responde las preguntas 12–16 del skill de Toulmin para cada alternativa generada en .kataliarc/alternatives.md. "
-        "Cita sus covered_obstacle_ids, uncovered_scenario_ids y trade-offs para que Walton evalúe sus consecuencias en cada escenario. "
-        "En T4, cita escenario → obstáculo → política → coincidencia (puntuación) → táctica y su mecanismo "
+        "Cita sus covered_obstacle_ids, covered_countermeasure_ids, uncovered_scenario_ids y trade-offs para que Walton evalúe sus consecuencias en cada escenario. "
+        "En T4, cita escenario → obstáculo → contramedida → política → coincidencia (puntuación) → táctica y su mecanismo "
         "en backing para las tácticas del catálogo. Si la táctica surgió al generalizar un ADR, cita esa coincidencia de ADR en la cadena. "
-        "Para las derivadas, cita el obstáculo, la política, el mecanismo de la táctica y la evidencia de la derivación. "
+        "Para las derivadas, cita el escenario, el obstáculo, la contramedida, la política, el mecanismo y la evidencia de la derivación. "
         "Cita por evidence_id los fragmentos conservados en backing si respaldan la táctica y en rebuttal si advierten en su contra. "
         "Identifica en rebuttal cualquier obstáculo resuelto solo en parte. "
         "La puntuación explica la recuperación. Después del corte, no uses puntuaciones para preferir una táctica sobre otra. "
