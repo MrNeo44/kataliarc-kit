@@ -24,6 +24,7 @@ from .models import (
     SOURCE_LIST_FIELDS,
     blocked_scenarios,
     check_context_fields,
+    priority_is_confirmed,
     source_records,
 )
 from .toulmin import (
@@ -300,7 +301,7 @@ def _context_source_errors(context: dict) -> list[str]:
                 "type": "array",
                 "items": {"properties": {
                     key: properties["quality_scenarios"]["items"]["properties"][key]
-                    for key in ("source_refs", "difficulty")
+                    for key in ("source_refs", "difficulty", "priority_confirmed_by")
                 }},
             },
         },
@@ -447,8 +448,15 @@ def validate() -> int:
             for field in ("id", "description", "quality_attribute", "priority", "mandatory"):
                 if field not in scenario:
                     errors.append(f"context.json: escenario sin campo {field}")
-            if scenario.get("priority", "pendiente") not in {"A", "M", "B", "pendiente"}:
+            priority = scenario.get("priority", "pendiente")
+            if priority not in {"A", "M", "B", "pendiente"}:
                 errors.append(f"{scenario.get('id')}: prioridad debe ser A, M, B o pendiente")
+            elif priority != "pendiente" and not priority_is_confirmed(scenario):
+                print(
+                    f"Warning: context.json: scenario {scenario.get('id', '?')} has priority {priority} "
+                    "but no priority_confirmed_by. Record the client representative's name or role.",
+                    file=sys.stderr,
+                )
         utility = load_json(DATA / "utility-tree.json")
         branches = utility.get("quality_attributes", [])
         if not isinstance(branches, list):
@@ -521,9 +529,19 @@ PROMPTS = {
         "Resuelve con esas fuentes las dudas sobre requisitos que puedas aclarar y registra su procedencia en context.json. "
         "Revisa cada entidad y escenario campo por campo con la guía de campos de .kataliarc/metamodel/process.md "
         "y pregunta solo por los vacíos que las fuentes no resuelvan. "
-        "Registra las dudas pendientes y su impacto. El arquitecto estima difficulty (A, M, B o pendiente)."
+        "Registra las dudas pendientes y su impacto. "
+        "Pregunta al arquitecto por la dificultad técnica de cada escenario (A, M o B). "
+        "Si no responde, deja difficulty en pendiente."
     ),
-    "prioritize": "Actualiza la prioridad en context.json solo cuando el cliente la haya confirmado. Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente; si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. No copies descripciones, restricciones ni prioridades. No asignes prioridad A/M/B si no está confirmada.",
+    "prioritize": (
+        "Pide al representante del cliente que confirme la prioridad de cada escenario (A, M o B). "
+        "Si el usuario no es el representante, pídele que lo consulte. "
+        "Registra en context.json la prioridad y el nombre o rol de quien la confirmó en priority_confirmed_by. "
+        "Sin confirmación, deja priority en pendiente y omite priority_confirmed_by. "
+        "Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente. "
+        "Si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. "
+        "No copies descripciones, restricciones ni prioridades."
+    ),
     "design": (
         "Lista los escenarios con scenario_readiness blocked y sus IDs de origen en blocked_by. "
         "Exclúyelos del diseño de tácticas y alternativas. Para los demás escenarios, propone tácticas, argumentos Toulmin, "
@@ -548,9 +566,19 @@ PROMPTS_EN = {
         "Use those sources to resolve requirement gaps wherever possible and cite their provenance in context.json. "
         "Follow the Field guide in .kataliarc/metamodel/process.md for each entity and scenario. "
         "Check one field at a time and ask only about gaps the sources leave open. "
-        "Record open questions and their impact. The architect estimates difficulty (A, M, B or pendiente)."
+        "Record open questions and their impact. "
+        "Ask the architect to estimate the technical difficulty of each scenario (A, M or B). "
+        "If the architect does not answer, set difficulty to pendiente."
     ),
-    "prioritize": "Update scenario priorities in context.json only when the client has confirmed them. Build utility-tree.json as quality-attribute branches containing scenario_ids only; if the legacy format with copied scenarios exists, convert it while preserving IDs and ordering. Do not copy descriptions, constraints, or priorities. Do not assign A/M/B unless confirmed.",
+    "prioritize": (
+        "Ask the client representative to confirm each scenario's priority (A, M or B). "
+        "If the user is not the representative, ask them to consult the representative. "
+        "Record the priority in context.json and the confirmer's name or role in priority_confirmed_by. "
+        "Without confirmation, set priority to pendiente and omit priority_confirmed_by. "
+        "Build utility-tree.json as quality-attribute branches containing scenario_ids only. "
+        "Convert any legacy branches with copied scenarios. Preserve their IDs and order. "
+        "Do not copy descriptions, constraints, or priorities."
+    ),
     "design": (
         "List every scenario with scenario_readiness blocked and its blocked_by source IDs. Exclude blocked scenarios from tactic and "
         "alternative design. For the remaining scenarios, propose tactics, Toulmin arguments, and interactions. "

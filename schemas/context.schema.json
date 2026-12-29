@@ -75,6 +75,10 @@
               "pendiente"
             ]
           },
+          "priority_confirmed_by": {
+            "type": "string",
+            "description": "Name or role of the client representative who confirmed the priority."
+          },
           "difficulty": {
             "enum": ["A", "M", "B", "pendiente"],
             "default": "pendiente",

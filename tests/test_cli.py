@@ -221,7 +221,8 @@ def test_validate_distinguishes_response_from_measure_and_preserves_errors(tmp_p
     context["quality_scenarios"] = [
         {
             "id": "QS-01", "description": "Send a notice", "quality_attribute": "performance",
-            "priority": "M", "mandatory": False, "stimulus": "Upload", "environment": "Normal load",
+            "priority": "M", "priority_confirmed_by": "Lab director", "mandatory": False,
+            "stimulus": "Upload", "environment": "Normal load",
             "response": "  ", "missing_information": ["response_measure: How soon must the notice arrive?"],
         },
         {
@@ -825,6 +826,54 @@ def test_old_business_problem_field_requires_explicit_rename(tmp_path, monkeypat
     assert cli.run_stage("design", True) != 0
     assert "business_problems to business_needs" in capsys.readouterr().err
     assert "business_problems" in cli.load_json(path)
+
+
+@pytest.mark.parametrize(
+    "priority, confirmed_by, warning, status",
+    [
+        ("A", None, True, "pending"),
+        ("M", "", True, "pending"),
+        ("B", "   ", True, "pending"),
+        ("A", "Alex Rivera", False, "confirmed"),
+        ("M", "Lab director", False, "confirmed"),
+        ("B", "Client representative", False, "confirmed"),
+        ("pendiente", None, False, "pending"),
+        ("pendiente", "Lab director", False, "pending"),
+    ],
+)
+def test_scenario_priority_confirmation(tmp_path, monkeypatch, capsys, priority, confirmed_by, warning, status):
+    from kataliarc.toulmin import collect_scenarios
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    root = Path(".kataliarc")
+    path = root / "context.json"
+    context = cli.load_json(path)
+    scenario = {
+        "id": "QS-01", "description": "Notify the patient", "quality_attribute": "performance",
+        "priority": priority, "mandatory": False, "stimulus": "Upload", "environment": "Peak load",
+        "response": "Send the notice", "response_measure": "Within two minutes",
+    }
+    if confirmed_by is not None:
+        scenario["priority_confirmed_by"] = confirmed_by
+    context["quality_scenarios"] = [scenario]
+    path.write_text(json.dumps(context))
+    capsys.readouterr()
+    assert cli.validate() == 0
+    stderr = capsys.readouterr().err
+    if warning:
+        assert "Warning:" in stderr and "QS-01" in stderr and "priority_confirmed_by" in stderr
+    else:
+        assert stderr == ""
+
+    scenarios, _, _ = collect_scenarios(root)
+    assert scenarios[0]["customer_confirmation_status"] == status
+
+    # Ignore stale status values that a project may have saved in context.json.
+    scenario["customer_confirmation_status"] = "pending" if status == "confirmed" else "confirmed"
+    path.write_text(json.dumps(context))
+    scenarios, _, _ = collect_scenarios(root)
+    assert scenarios[0]["customer_confirmation_status"] == status
 
 
 def test_scenario_difficulty_is_optional_and_validated(tmp_path, monkeypatch, capsys):
