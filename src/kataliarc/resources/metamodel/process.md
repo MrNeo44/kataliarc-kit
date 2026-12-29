@@ -41,7 +41,7 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
    | `inferencia/hipótesis` | An inference or assumption |
    | `desconocida` | Missing information |
 
-3. Use the stated goals, requirements, and constraints to derive candidate architectural drivers and quality attributes. The [ISO/IEC 25010 product quality model](iso-25010-2023.json) provides standard names. Keep project-specific attributes and distinguish stakeholder statements from the agent's interpretations.
+3. Use the stated goals, requirements, and constraints to derive candidate architectural drivers and quality attributes. A driver is a requirement, scenario or constraint that changes the architecture. A business rule that only needs a check in the code is not a driver. The [ISO/IEC 25010 product quality model](iso-25010-2023.json) provides standard names. Keep project-specific attributes and distinguish stakeholder statements from the agent's interpretations.
 4. Review the sources for each entity and scenario. Check the fields below one at a time. Cite the source for each answer. Ask only about gaps the sources leave open. A delegated Pohl sends questions through the coordinating session. Record the sources checked, the question and its impact.
 
    ### Field guide

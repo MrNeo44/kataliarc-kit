@@ -1485,7 +1485,13 @@ def test_domain_files_have_the_same_entities_and_relationships():
         fields = {line.split()[-1] for line in attributes.splitlines() if line.strip().startswith("+")}
         assert fields == domain["entities"][name]["attributes"].keys(), name
     links = [line for line in diagram.splitlines() if " --> " in line or " <|-- " in line or " -- " in line]
-    assert len(links) == len(domain["relationships"]) == 59
+    assert len(links) == len(domain["relationships"]) == 60
+    assert {
+        "from": "ArchitecturalDriver", "to": "ArchitecturalConstraint",
+        "name": "includes", "meaning": "Constraints can be architectural drivers.",
+    } in domain["relationships"]
+    assert "  ArchitecturalDriver --> ArchitecturalConstraint : includes" in links
+    assert "  ArchitecturalConstraint --> ArchitecturalAlternative : limits" in links
     for relation in domain["relationships"]:
         source, dest, name = relation["from"], relation["to"], relation["name"]
         if name == "is_a":

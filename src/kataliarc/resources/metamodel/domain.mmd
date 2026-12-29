@@ -381,6 +381,7 @@ classDiagram
   BusinessNeed --> BusinessGoal : motivates
   BusinessGoal --> BusinessRequirement : informs
   ArchitecturalDriver --> QualityScenario : includes
+  ArchitecturalDriver --> ArchitecturalConstraint : includes
   QualityScenario --> QualityAttribute : characterizes
   QualityScenario "1" --> "1..*" Obstacle : threatened_by
   Obstacle "1" --> "1..*" Countermeasure : resolved_by

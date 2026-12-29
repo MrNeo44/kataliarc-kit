@@ -573,6 +573,12 @@
       "meaning": "Quality scenarios can be architectural drivers."
     },
     {
+      "from": "ArchitecturalDriver",
+      "to": "ArchitecturalConstraint",
+      "name": "includes",
+      "meaning": "Constraints can be architectural drivers."
+    },
+    {
       "from": "QualityScenario",
       "to": "QualityAttribute",
       "name": "characterizes",
