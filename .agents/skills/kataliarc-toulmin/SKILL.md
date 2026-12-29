@@ -50,7 +50,7 @@ Under each scenario in `.kataliarc/tactics.md`, give every `ProjectExperience` (
 
 If delegated, send questions through the coordinating session. Wait for the answers before showing proposals. A `ProjectExperience` requires answers to all three questions. If any answer is missing or nobody can answer, record that tacit knowledge was not elicited for that scenario. Continue with model knowledge and the documented sources.
 
-All sources contribute evidence to design decisions. Use `backing`, `qualifier`, and `rebuttal` to handle disagreements as described below. Put incompatible proposals into separate alternatives only if the information needed to choose between them is missing. An observed outcome carries more weight than an opinion. A `ProjectExperience` with an observed outcome carries more weight than an `ExpertHeuristic`. The conditions determine relevance, regardless of seniority.
+All sources contribute evidence to design decisions. Use `backing`, `qualifier`, and `rebuttal` to handle disagreements as described below. Keep every tactic that passes Q1–Q5 for a policy, even when sources disagree. The kit builds the alternatives at T3, with one tactic per policy. An observed outcome carries more weight than an opinion. A `ProjectExperience` with an observed outcome carries more weight than an `ExpertHeuristic`. The conditions determine relevance, regardless of seniority.
 
 ## Explore obstacles, countermeasures, and policies
 
