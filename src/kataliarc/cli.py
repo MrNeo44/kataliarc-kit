@@ -3,6 +3,7 @@ import argparse
 import getpass
 import json
 from pathlib import Path
+import re
 import sys
 import subprocess
 from tempfile import NamedTemporaryFile
@@ -393,6 +394,25 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
         return [str(exc)]
 
 
+def _warn_scenario_gaps(scenario: dict) -> None:
+    gaps = scenario.get("missing_information", [])
+    if not isinstance(gaps, list):
+        gaps = []
+    for field in ("stimulus", "environment", "response", "response_measure"):
+        value = scenario.get(field)
+        if field == "response_measure" and isinstance(value, dict):
+            value = value.get("metric")
+        if isinstance(value, str) and value.strip():
+            continue
+        if any(isinstance(gap, str) and re.match(rf"\s*{field}\b", gap) for gap in gaps):
+            continue
+        print(
+            f"Warning: context.json: scenario {scenario.get('id', '?')} is missing {field}. "
+            "Provide the value or record the gap in missing_information.",
+            file=sys.stderr,
+        )
+
+
 def validate() -> int:
     errors: list[str] = []
     legacy_utility_tree = False
@@ -423,6 +443,7 @@ def validate() -> int:
             if not isinstance(scenario, dict):
                 errors.append("context.json: cada quality_scenario debe ser un objeto")
                 continue
+            _warn_scenario_gaps(scenario)
             for field in ("id", "description", "quality_attribute", "priority", "mandatory"):
                 if field not in scenario:
                     errors.append(f"context.json: escenario sin campo {field}")
@@ -498,7 +519,8 @@ PROMPTS = {
     "elicit": (
         "Lee .kataliarc/context.md, .kataliarc/context.json y las fuentes relevantes suministradas para el proyecto. "
         "Resuelve con esas fuentes las dudas sobre requisitos que puedas aclarar y registra su procedencia en context.json. "
-        "Formula una pregunta concreta para el usuario solo si la duda sigue abierta después de revisar las fuentes. "
+        "Revisa cada entidad y escenario campo por campo con la guía de campos de .kataliarc/metamodel/process.md "
+        "y pregunta solo por los vacíos que las fuentes no resuelvan. "
         "Registra las dudas pendientes y su impacto. El arquitecto estima difficulty (A, M, B o pendiente)."
     ),
     "prioritize": "Actualiza la prioridad en context.json solo cuando el cliente la haya confirmado. Organiza utility-tree.json como ramas por atributo con scenario_ids únicamente; si encuentras el formato antiguo con escenarios copiados, conviértelo preservando sus IDs y orden. No copies descripciones, restricciones ni prioridades. No asignes prioridad A/M/B si no está confirmada.",
@@ -524,7 +546,8 @@ PROMPTS_EN = {
     "elicit": (
         "Read .kataliarc/context.md, .kataliarc/context.json, and the relevant sources supplied for the project. "
         "Use those sources to resolve requirement gaps wherever possible and cite their provenance in context.json. "
-        "Prepare a targeted question for the user only when the gap remains unresolved after reviewing the sources. "
+        "Follow the Field guide in .kataliarc/metamodel/process.md for each entity and scenario. "
+        "Check one field at a time and ask only about gaps the sources leave open. "
         "Record open questions and their impact. The architect estimates difficulty (A, M, B or pendiente)."
     ),
     "prioritize": "Update scenario priorities in context.json only when the client has confirmed them. Build utility-tree.json as quality-attribute branches containing scenario_ids only; if the legacy format with copied scenarios exists, convert it while preserving IDs and ordering. Do not copy descriptions, constraints, or priorities. Do not assign A/M/B unless confirmed.",

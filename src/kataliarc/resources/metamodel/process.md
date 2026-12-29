@@ -42,7 +42,24 @@ The skills share this process. The activity diagram in [`process.mmd`](process.m
    | `desconocida` | Missing information |
 
 3. Use the stated goals, requirements, and constraints to derive candidate architectural drivers and quality attributes. The [ISO/IEC 25010 product quality model](iso-25010-2023.json) provides standard names. Keep project-specific attributes and distinguish stakeholder statements from the agent's interpretations.
-4. Before eliciting scenarios, resolve any gaps the supplied sources can answer. Cite the source for each answer. Ask the user a targeted question only when something is still undocumented after that review. A delegated Pohl sends the question through the coordinating session. Record which sources you checked, the open question, and how it affects the design.
+4. Review the sources for each entity and scenario. Check the fields below one at a time. Cite the source for each answer. Ask only about gaps the sources leave open. A delegated Pohl sends questions through the coordinating session. Record the sources checked, the question and its impact.
+
+   ### Field guide
+
+   | Field | What to look for |
+   | --- | --- |
+   | `business_needs.description` | What happens today and what is needed. |
+   | `business_goals.description` and `success_measure` | The result the business wants and how it will know it got there. |
+   | `business_requirements.description` | The rule the system must meet. |
+   | `architectural_context` | The system boundary, the technology in place and what the team can do. |
+   | `constraints.description` and `mandatory` | The limit and whether it is mandatory. |
+   | `source` | Who or what starts the situation. |
+   | `stimulus` | What happens. |
+   | `artifact` | The part of the system affected. |
+   | `environment` | The conditions when it happens, such as peak load or a failure. |
+   | `response` | What the system must do. |
+   | `response_measure` | The value that shows the response was good enough. |
+   | `acceptance_criteria` | The test result the client will accept. |
 
    If the client answers, record the information and cite the source in `provenance`. Set `evidence_status` to `documentada` for confirmed information. Continue at P9.
 
