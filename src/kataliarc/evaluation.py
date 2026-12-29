@@ -120,11 +120,14 @@ def evidence_ids(context: dict, tactics: dict, artifacts_dir: Path | None = None
     policies = _read_artifact(artifacts_dir, "policies.json")
     for name in ("obstacles", "countermeasures", "policies"):
         found.update(_ids(policies.get(name, [])))
-    found.update(_ids(_read_artifact(artifacts_dir, "repository-analysis.json").get("findings", [])))
+    prepared = _read_artifact(artifacts_dir, "toulmin-input.json")
+    repository = prepared.get("repository")
+    if isinstance(repository, dict):
+        found.update(_ids(repository.get("findings", [])))
     matches = _read_artifact(artifacts_dir, "policy-matches.json")
     found.update(_ids(item for item in matches.get("matches", []) if isinstance(item, dict) and item.get("within_cutoff") is True))
     found.update(item for item in matches.get("catalog_tactic_ids", []) if isinstance(item, str))
-    for report in (matches, _read_artifact(artifacts_dir, "toulmin-input.json")):
+    for report in (matches, prepared):
         rag = report.get("rag", {})
         if isinstance(rag, dict):
             found.update(_ids(rag.get("results", []), "evidence_id"))

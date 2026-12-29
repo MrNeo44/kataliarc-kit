@@ -1,13 +1,16 @@
 """Read-only, bounded repository inspection for architecture evidence."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
 
+from .management import MANIFEST
+
 
 SKIP_DIRS = {
-    ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules", "vendor",
+    ".kataliarc", ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules", "vendor",
     "target", "dist", "build", "out", "coverage", "__pycache__", ".next",
     ".nuxt", ".terraform", ".pytest_cache", ".mypy_cache", ".tox", "Pods",
 }
@@ -76,11 +79,30 @@ def _finding(path: Path, relative: Path, text: str, kind: str, line_start: int, 
     return result
 
 
+def _managed_files(project: Path) -> set[Path]:
+    metadata = project / ".kataliarc"
+    manifest = metadata / MANIFEST
+    if metadata.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        return set()
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        raise ValueError(f"Invalid managed file list: {manifest}")
+    return {project / name for name in files}
+
+
 def analyze_repository(repository: str | Path, *, max_files: int = 320, max_findings: int = 100, max_file_bytes: int = 192_000) -> dict:
     """Collect bounded text evidence without executing or modifying the target."""
     root = Path(repository).expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"Repository path is not a directory: {root}")
+
+    if ".kataliarc" in root.parts:
+        raise ValueError("Kit artifacts cannot be analyzed as a system repository.")
+    # A selected subtree may contain skills installed from a project above it.
+    managed = set()
+    for parent in root.parents:
+        managed.update(_managed_files(parent))
 
     languages: dict[str, int] = {}
     manifests: list[str] = []
@@ -94,7 +116,8 @@ def analyze_repository(repository: str | Path, *, max_files: int = 320, max_find
 
     for current, directories, filenames in os.walk(root, followlinks=False):
         current_path = Path(current)
-        relative_dir = current_path.relative_to(root)
+        if ".kataliarc" in directories:
+            managed.update(_managed_files(current_path))
         directories[:] = sorted(
             name for name in directories
             if name not in SKIP_DIRS and name.lower() not in SECRET_DIRS
@@ -103,6 +126,8 @@ def analyze_repository(repository: str | Path, *, max_files: int = 320, max_find
         for filename in sorted(filenames):
             file_path = current_path / filename
             relative = file_path.relative_to(root)
+            if file_path in managed:
+                continue
             if _is_secret_path(relative):
                 files_skipped_secrets += 1
                 continue

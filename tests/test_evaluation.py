@@ -210,6 +210,23 @@ def test_defeated_needs_direct_evidence_and_all_refs_must_resolve(example):
         finalize_evaluation(draft, *_inputs(example))
 
 
+def test_walton_uses_only_repository_findings_in_current_design(tmp_path, monkeypatch, example):
+    root = _initialize(tmp_path, monkeypatch, example)
+    draft = example["evaluation"]
+    answers = _answers("DEFEATED")
+    draft["assessments"][0]["argument_assessments"][0]["answers"] = answers
+    ref = "REPO-1-1-3-service.py"
+    answers[0]["evidence_refs"] = [{"kind": "DIRECTA", "reference": ref}]
+    analysis = {"findings": [{"id": ref}]}
+    _write(root / "repository-analysis.json", analysis)
+    _write(root / "toulmin-input.json", {"repository": analysis})
+    finalize_evaluation(draft, *_inputs(example), artifacts_dir=root)
+
+    _write(root / "toulmin-input.json", {})
+    with pytest.raises(ValueError, match=f"unknown evidence '{ref}'"):
+        finalize_evaluation(draft, *_inputs(example), artifacts_dir=root)
+
+
 def test_mitigated_answer_requires_a_concrete_mitigation(example):
     del example["evaluation"]["assessments"][0]["argument_assessments"][0]["answers"][1]["mitigation"]
     with pytest.raises(ValueError, match="mitigation"):
