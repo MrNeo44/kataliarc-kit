@@ -35,7 +35,7 @@ Tacit architectural knowledge is experience and expertise that have yet to be pu
 
 Under each scenario in `.kataliarc/tactics.md`, give every `ProjectExperience` (EXP-NN) and `ExpertHeuristic` (HEU-NN) a stable ID. Cite the ID in the argument's `source_refs`. When the record supports the claim, cite it in `backing` as well.
 
-1. Use the answers under `tacit_elicitation` if that key is present in `.kataliarc/toulmin-input.json`. Do not ask those questions again. Ask the user directly only in an interactive session without that key. For each such scenario, ask the engineer or architect whether they have seen a similar case, how they solved it, and what outcome they observed. Ask before sharing an agent proposal.
+1. Use the answers under `tacit_elicitation` if that key is present in `.kataliarc/toulmin-input.json`. Do not ask those questions again. Ask the user directly only in an interactive session without that key. Ask the engineer or architect whether they have seen a similar case. If the first answer is blank or a standalone negative, record `not_elicited` with reason `not_seen` and skip to the next scenario. Otherwise, ask how they solved it and what outcome they observed. Ask before sharing an agent proposal.
 2. If the package marks an entry `not_elicited`, record that tacit knowledge was not elicited. Include the reason from the package.
 3. A complete account becomes a `ProjectExperience`. Use these fields for the account.
 
@@ -48,7 +48,7 @@ Under each scenario in `.kataliarc/tactics.md`, give every `ProjectExperience` (
    Use the CLI entry's `provenance` and `evidence_status` when present. For direct answers, the user's statement is the `provenance`. Set `evidence_status` to `inferencia/hipótesis` unless the user cites supporting documentation or a measured outcome. Applicability to the current scenario stays a hypothesis. If the user also states a general rule, record it as a separate `ExpertHeuristic` with the user as `provenance`.
 4. Record the agent's contribution as an `ExpertHeuristic`. Set `provenance` to `Model knowledge with no citable source`. The `evidence_status` is `inferencia/hipótesis`. Use this step only for knowledge recalled from model training. Leave catalog tactics and ADR content for their own review.
 
-If delegated, send questions through the coordinating session. Wait for the answers before showing proposals. A `ProjectExperience` requires answers to all three questions. If any answer is missing or nobody can answer, record that tacit knowledge was not elicited for that scenario. Continue with model knowledge and the documented sources.
+If delegated, send questions through the coordinating session. Wait for the answers before showing proposals. A `ProjectExperience` requires answers to all three questions. A blank or standalone negative answer to either follow-up leaves the account `incomplete`. Continue with model knowledge, the tactic catalog and historical ADRs.
 
 All sources contribute evidence to design decisions. Use `backing`, `qualifier`, and `rebuttal` to handle disagreements as described below. Keep every tactic that passes Q1–Q5 for a policy, even when sources disagree. The kit builds the alternatives at T3, with one tactic per policy. An observed outcome carries more weight than an opinion. A `ProjectExperience` with an observed outcome carries more weight than an `ExpertHeuristic`. The conditions determine relevance, regardless of seniority.
 

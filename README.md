@@ -285,7 +285,7 @@ Run `kataliarc toulmin design` from the KatalIArc project directory. Repository 
 
 For a system that already has code, use `--repo PATH` for a bounded, read-only analysis. The scan skips `.kataliarc/` and the files listed in the target project's `.kataliarc/managed-files.json`.
 
-If both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario. It asks about a similar case, its solution, and the outcome. Use `--no-ask` to skip them.
+If both stdin and stdout are terminals, the CLI asks about a similar case for each non-blocked scenario. A blank first answer or a standalone negative records `not_elicited` with reason `not_seen` and skips the two follow-up questions. Otherwise, the CLI asks about the solution and the outcome. A blank or negative answer to either follow-up leaves the account `incomplete`. Use `--no-ask` to skip the interview.
 
 Before launching the agent, the CLI writes `.kataliarc/toulmin-input.json` with `tacit_elicitation` and `policy_selection`. Only `--repo` adds file and line references and writes `.kataliarc/repository-analysis.json`. Walton takes repository evidence from the current Toulmin input. The `rag` block notes that retrieval happens later, during `toulmin match`.
 
@@ -409,7 +409,7 @@ kataliarc toulmin assemble
 
 Catalog tactics codify design knowledge that applies across applications. Accepted historical ADRs codify decisions and record the architects' experience in the original system. Both are forms of explicit knowledge in the [classification by Farenhorst and de Boer (2009), Fig. 2.1](https://link.springer.com/chapter/10.1007/978-3-642-02374-3_2).
 
-Before proposing a design, Toulmin puts a complete user account in `tactics.md` as a `ProjectExperience`. It then records relevant knowledge recalled from model training as an `ExpertHeuristic`. Both records include provenance and uncertainty. If any of the three questions goes unanswered or nobody can answer, Toulmin records that tacit knowledge was not elicited. It continues with model knowledge and documented sources. As [Nonaka and Takeuchi (1995)](https://academic.oup.com/book/52097) describe, stating previously unrecorded experience externalizes it.
+Before proposing a design, Toulmin puts a complete user account in `tactics.md` as a `ProjectExperience`. It then records relevant knowledge recalled from model training as an `ExpertHeuristic`. Both records include provenance and uncertainty. If any of the three questions goes unanswered or nobody can answer, Toulmin records that tacit knowledge was not elicited. Design continues with model knowledge, the tactic catalog and historical ADRs. As [Nonaka and Takeuchi (1995)](https://academic.oup.com/book/52097) describe, stating previously unrecorded experience externalizes it.
 
 Toulmin compares catalog tactics and accepted ADRs alongside reports of project experience and expert heuristics. It uses the same quality scenario and constraints for each source. An ADR can support a catalog tactic, reveal its limits, or suggest a candidate tactic. The mechanism connects the historical observation to the proposed design decision and explains the expected effect. Record the support in `backing`, the conditions in `qualifier`, and the counterevidence in `rebuttal`.
 
