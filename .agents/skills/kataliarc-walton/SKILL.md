@@ -27,7 +27,7 @@ Use the exact list and order from the kit. Each question gets one entry in `answ
 An evidence reference uses `{ "kind": "DIRECTA|INFERENCIA|ANALOGIA|CATALOGO", "reference": "recorded ID" }`. Cite exact IDs from these records.
 
 - Context and references
-- Repository findings
+- Repository findings in the current `toulmin-input.json`, when present
 - `HEU` or `EXP` records in `tactics.md`
 - Obstacles, countermeasures, policies, tactics, interactions and trade-offs
 - Retained historical ADR fragments in `policy-matches.json`

@@ -712,6 +712,23 @@ def test_utility_tree_references_context_scenarios_without_copying_them(tmp_path
     assert scenarios[0]["origins"] == ["context.json", "utility-tree.json"]
 
 
+def test_explicit_repo_excludes_only_kit_files_in_an_existing_system(tmp_path, monkeypatch):
+    project = tmp_path / "service"
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex", project, no_banner=True, no_music=True) == 0
+    artifacts = project / ".kataliarc"
+    (artifacts / "ADR-001.md").write_text("# Internal decision")
+    (project / "app.py").write_text("class Service:\n    pass\n")
+    (project / "docs").mkdir()
+    (project / "docs/AGENTS.md").write_text("The service uses a queue.")
+    before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+
+    analysis = build_toulmin_input(artifacts, project, {})["repository"]
+    assert analysis["summary"]["files_inspected"] == 2
+    assert {item["source"]["path"] for item in analysis["findings"]} == {"app.py", "docs/AGENTS.md"}
+    assert {path: path.read_bytes() for path in project.rglob("*") if path.is_file()} == before
+
+
 def test_repository_scan_skips_environment_secrets_and_never_executes_code(tmp_path):
     artifacts = tmp_path / ".kataliarc"
     artifacts.mkdir()
@@ -911,7 +928,7 @@ def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkey
         blocked_run.setenv("OPENAI_API_KEY", "unused-test-key")
         blocked_run.setattr(catalog_search, "OpenAIEmbedder", lambda key: pytest.fail("A fully blocked design skips embeddings"))
         blocked_run.setattr(cli, "AgentProvider", lambda: pytest.fail("A fully blocked design should not start a provider"))
-        assert cli.run_stage("design", True) == 0
+        assert cli.run_stage("design", True, repository=tmp_path) == 0
 
     data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
     scenario = data["quality_scenarios"][0]
@@ -935,7 +952,7 @@ def test_design_writes_blocked_scenario_and_critical_source_ids(tmp_path, monkey
     path.write_text(json.dumps(context), encoding="utf-8")
     monkeypatch.setattr(cli.AgentProvider, "run", lambda *args: cli.AgentResult(0))
 
-    assert cli.run_stage("design", True, rag_enabled=False) == 0
+    assert cli.run_stage("design", True, repository=tmp_path, rag_enabled=False) == 0
 
     data = json.loads((artifacts / "toulmin-input.json").read_text(encoding="utf-8"))
     assert data["quality_scenarios"][0]["scenario_readiness"] == "ready"

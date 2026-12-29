@@ -427,6 +427,60 @@ def test_design_cli_skips_elicitation(tmp_path, monkeypatch, stdin_is_tty, stdou
     ]
 
 
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_new_project_design_skips_repository_by_default(tmp_path, monkeypatch, capsys, language):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex", tmp_path, language=language, no_banner=True, no_music=True) == 0
+    artifacts = tmp_path / ".kataliarc"
+    monkeypatch.setattr("kataliarc.toulmin.analyze_repository", lambda *a, **kw: pytest.fail("Unexpected scan"))
+    prompts = []
+
+    def run(self, agent, prompt, cwd):
+        prompts.append(prompt)
+        return AgentResult(0)
+
+    monkeypatch.setattr(AgentProvider, "run", run)
+    monkeypatch.setattr(sys, "argv", ["kataliarc", "toulmin", "design", "--no-ask", "--no-rag"])
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 0
+    output = capsys.readouterr()
+    [prompt] = prompts
+    data = (artifacts / "toulmin-input.json").read_text()
+    assert "repository" not in json.loads(data)
+    assert not (artifacts / "repository-analysis.json").exists()
+    assert "REPO-" not in data + prompt + output.out + output.err
+    for word in ("repository", "repositorio", "findings", "hallazgos"):
+        assert word not in (prompt + output.out + output.err).lower()
+
+
+@pytest.mark.parametrize("snapshot", ["managed", "legacy", "user"])
+def test_design_without_repo_retires_old_findings(tmp_path, monkeypatch, snapshot):
+    artifacts = _prepare_design_project(tmp_path, monkeypatch)
+    (tmp_path / "service.py").write_text("def handle_request(): pass\n")
+    _run_design_cli(monkeypatch, artifacts, "--repo", str(tmp_path), "--no-ask")
+    path = artifacts / "repository-analysis.json"
+    analysis = cli.load_json(path)
+    [finding] = analysis["findings"]
+    assert finding["source"]["path"] == "service.py"
+    assert finding["id"] in evidence_ids({}, {}, artifacts)
+    if snapshot != "managed":
+        del analysis["managed_by"]
+        if snapshot == "user":
+            analysis["note"] = "User edits"
+        path.write_text(json.dumps(analysis))
+    before = path.read_bytes()
+
+    _run_design_cli(monkeypatch, artifacts, "--no-ask")
+    assert finding["id"] not in evidence_ids({}, {}, artifacts)
+    assert "REPO-" not in (artifacts / "toulmin-input.json").read_text()
+    if snapshot == "user":
+        assert path.read_bytes() == before
+    else:
+        assert not path.exists()
+
+
 def test_design_cli_stops_asking_after_eof(tmp_path, monkeypatch):
     artifacts = _prepare_design_project(tmp_path, monkeypatch)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)

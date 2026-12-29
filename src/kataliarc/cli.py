@@ -33,6 +33,7 @@ from .toulmin import (
     build_policy_matches,
     build_toulmin_input,
     collect_scenarios,
+    remove_managed_analysis,
     write_managed_json,
 )
 from .tradeoff_analysis import analyze_tradeoffs
@@ -823,7 +824,7 @@ def run_stage(
             rag_config = config.get("rag", {}) if isinstance(config.get("rag", {}), dict) else {}
             config = {**config, "rag": {**rag_config, "enabled": rag_enabled and rag_config.get("enabled", True)}}
             try:
-                input_data = build_toulmin_input(DATA, repository or ROOT, config)
+                input_data = build_toulmin_input(DATA, repository, config)
             except (OSError, ValueError, json.JSONDecodeError) as exc:
                 print(f"Could not prepare the Toulmin input: {exc}", file=sys.stderr)
                 return 2
@@ -840,15 +841,19 @@ def run_stage(
                 input_data["tacit_elicitation"] = _elicit_tacit_knowledge(
                     input_data["quality_scenarios"], language, ask_user=ask_user,
                 )
-                write_managed_json(analysis_path, input_data["repository"], previous_content=previous_repository)
+                if repository is not None:
+                    write_managed_json(analysis_path, input_data["repository"], previous_content=previous_repository)
                 write_managed_json(input_path, input_data)
+                if repository is None:
+                    remove_managed_analysis(analysis_path, previous_repository)
             except (OSError, ValueError) as exc:
                 print(f"Could not prepare the Toulmin input: {exc}", file=sys.stderr)
                 return 2
-            prompt = build_design_prompt(input_path, language)
+            prompt = build_design_prompt(input_path, language, has_repository=repository is not None)
             retrieval = input_data["rag"]
+            if repository is not None:
+                print(f"Repository analysis: {len(input_data['repository']['findings'])} findings.")
             print(
-                f"Repository analysis: {len(input_data['repository'].get('findings', []))} findings. "
                 f"Policy selection: {input_data['policy_selection']['status']}. ADR retrieval: {retrieval['status']}."
             )
             for warning in retrieval["warnings"]:
@@ -1346,7 +1351,7 @@ def build_parser() -> argparse.ArgumentParser:
             else:
                 action_parser = role_actions.add_parser(action, help=f"Invoca {role} para la fase {action}")
             if action == "design":
-                action_parser.add_argument("--repo", type=Path, help="Target repository for read-only analysis (default: current directory)")
+                action_parser.add_argument("--repo", type=Path, help="Existing system repository for read-only analysis (optional)")
                 action_parser.add_argument("--no-ask", action="store_true", help="Run Toulmin without asking about prior project experience")
             if action in {"design", "match"}:
                 action_parser.add_argument("--no-rag", action="store_true", help="Skip policy matching and historical ADR retrieval")

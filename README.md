@@ -172,7 +172,7 @@ The agent phases use the provider chosen in `init`. The Codex prompt tells the m
 ```sh
 kataliarc pohl elicit
 kataliarc pohl prioritize
-kataliarc toulmin design --repo ../service
+kataliarc toulmin design
 kataliarc walton evaluate
 kataliarc walton decide
 ```
@@ -217,7 +217,7 @@ The client representative confirms `priority`. Record their name or role in `pri
 
 `context.json` is the source of truth for scenario descriptions and priorities. The tree holds references to those records.
 
-The Toulmin `design` action prepares repository evidence. Before proposing a design, Toulmin asks about comparable experience. It then calls `match` with its policies to consult the tactic catalog and search for historical ADRs. The `rag-test` diagnostic checks the connection with a single query.
+The Toulmin `design` action prepares scenarios and policy settings. Before proposing a design, Toulmin asks about comparable experience. It then calls `match` with its policies to consult the tactic catalog and search for historical ADRs. The `rag-test` diagnostic checks the connection with a single query.
 
 ### How the roles use the process and metamodel
 
@@ -281,9 +281,13 @@ Run `kataliarc walton questions` to inspect the selection. Run `kataliarc walton
 
 ### Toulmin design
 
-Run design from the KatalIArc project directory. With `--repo`, Toulmin can inspect a separate repository within a limited, read-only scope. If both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario. It asks about a similar case, its solution, and the outcome. Use `--no-ask` to skip them.
+Run `kataliarc toulmin design` from the KatalIArc project directory. Repository analysis is optional. For a new system, omit `--repo`. Pohl records the known technology environment in `ArchitecturalContext.technology_environment`.
 
-Before launching the agent, the CLI writes `.kataliarc/repository-analysis.json` and `.kataliarc/toulmin-input.json`. The input contains the file and line references, `tacit_elicitation`, and `policy_selection` settings. The `rag` block notes that retrieval happens later, during `toulmin match`.
+For a system that already has code, use `--repo PATH` for a bounded, read-only analysis. The scan skips `.kataliarc/` and the files listed in the target project's `.kataliarc/managed-files.json`.
+
+If both stdin and stdout are terminals, the CLI asks three questions per non-blocked scenario. It asks about a similar case, its solution, and the outcome. Use `--no-ask` to skip them.
+
+Before launching the agent, the CLI writes `.kataliarc/toulmin-input.json` with `tacit_elicitation` and `policy_selection`. Only `--repo` adds file and line references and writes `.kataliarc/repository-analysis.json`. Walton takes repository evidence from the current Toulmin input. The `rag` block notes that retrieval happens later, during `toulmin match`.
 
 The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/metamodel/iso-25010-2023.json) covers all nine characteristics and 40 subcharacteristics. `init` and `update` place it in `.kataliarc/metamodel/`. The [tactic catalog](src/kataliarc/resources/tactics/catalog.json) covers the ten quality-attribute taxonomies from chapters 4–13 of [Software Architecture in Practice, fourth edition](https://www.informit.com/store/software-architecture-in-practice-9780136886099). Each entry gives the mechanism, conditions, and limitations. It also cites the chapter and figure. Lookup accepts English identifiers and Spanish aliases while keeping the original scenario labels.
 
