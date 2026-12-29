@@ -207,7 +207,7 @@ The local ADR JSON and Markdown are the source of truth. With a configured OpenA
 
 Record the source of each business need in `context.json` under `business_needs`. Rename the old `business_problems` key before running the kit. Keep the same IDs and source references. A critical gap blocks only the scenarios that cite it. If all are blocked, the kit lists open questions and stops before launching Toulmin.
 
-The client representative confirms `priority`. The architect estimates `difficulty` as `A`, `M`, `B` or `pendiente`. An omitted estimate defaults to `pendiente`. Difficulty guides exploration at T1 only. Assembly uses mandatory status and confirmed priority.
+The client representative confirms `priority`. Record their name or role in `priority_confirmed_by` for each confirmed scenario priority. The architect estimates `difficulty` as `A`, `M`, `B` or `pendiente`. An omitted estimate defaults to `pendiente`. Difficulty guides exploration at T1 only. Assembly uses mandatory status and the recorded priority, even if the confirmer is missing.
 
 
 1. Put stakeholder notes and context in `.kataliarc/context.md`.

@@ -20,6 +20,16 @@ class QualityScenario:
     mandatory: bool = False
     source_refs: list[str] = field(default_factory=list)
     difficulty: Priority = "pendiente"
+    priority_confirmed_by: Optional[str] = None
+
+
+def priority_is_confirmed(scenario: dict) -> bool:
+    confirmed_by = scenario.get("priority_confirmed_by")
+    return (
+        scenario.get("priority") in ("A", "M", "B")
+        and isinstance(confirmed_by, str)
+        and bool(confirmed_by.strip())
+    )
 
 
 @dataclass

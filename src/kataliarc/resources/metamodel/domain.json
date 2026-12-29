@@ -143,7 +143,7 @@
       }
     },
     "QualityScenario": {
-      "description": "The client representative confirms priority. The architect estimates difficulty to guide T1 exploration.",
+      "description": "The client representative confirms priority. Record their name or role when they confirm it. The architect estimates difficulty to guide T1 exploration.",
       "attributes": {
         "id": "string",
         "stimulus": "string",
@@ -152,6 +152,7 @@
         "response_measure": "string or {metric, operator, value, unit}",
         "difficulty": "A | M | B | pendiente",
         "priority": "priority or unknown",
+        "priority_confirmed_by": "string",
         "acceptance_criteria": "string",
         "known_context": "string[]",
         "missing_information": "string[]",
@@ -571,6 +572,12 @@
       "to": "QualityScenario",
       "name": "includes",
       "meaning": "Quality scenarios can be architectural drivers."
+    },
+    {
+      "from": "ArchitecturalDriver",
+      "to": "ArchitecturalConstraint",
+      "name": "includes",
+      "meaning": "Constraints can be architectural drivers."
     },
     {
       "from": "QualityScenario",

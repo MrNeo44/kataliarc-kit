@@ -86,6 +86,7 @@ classDiagram
       +object response_measure
       +string difficulty
       +priority priority
+      +string priority_confirmed_by
       +string acceptance_criteria
       +string[] known_context
       +string[] missing_information
@@ -381,6 +382,7 @@ classDiagram
   BusinessNeed --> BusinessGoal : motivates
   BusinessGoal --> BusinessRequirement : informs
   ArchitecturalDriver --> QualityScenario : includes
+  ArchitecturalDriver --> ArchitecturalConstraint : includes
   QualityScenario --> QualityAttribute : characterizes
   QualityScenario "1" --> "1..*" Obstacle : threatened_by
   Obstacle "1" --> "1..*" Countermeasure : resolved_by

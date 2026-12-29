@@ -14,7 +14,7 @@ from warnings import warn
 from .adr import pending_change_request
 from .catalog_search import _largest_gap_cutoff, check_retired_policy_limits, match_catalog, policy_settings
 from .policies import load_policies, policies_path, policies_sha256, policy_obstacle_ids, policy_paths, validate_policies
-from .models import blocked_scenarios
+from .models import blocked_scenarios, priority_is_confirmed
 from .rag import OpenAIVectorStoreRetriever, RAGError, configured_value, load_policy_adr_settings
 from .repository import analyze_repository
 
@@ -134,7 +134,7 @@ def collect_scenarios(artifacts_dir: Path) -> tuple[list[dict], list[dict], list
             "origin": "context.json",
             "origins": ["context.json"] + (["utility-tree.json"] if scenario_id in references else []),
             "scenario_record_status": "recorded_in_local_artifact",
-            "customer_confirmation_status": item.get("customer_confirmation_status", "pending"),
+            "customer_confirmation_status": "confirmed" if priority_is_confirmed(item) else "pending",
             "evidence_status": item.get("evidence_status", "desconocida"),
             "source_refs": item.get("source_refs", []),
             "scenario_readiness": readiness,
