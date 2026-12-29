@@ -47,7 +47,19 @@ Read any `missing_information` change request during `pohl elicit`. Cite the ADR
    | `inferencia/hipótesis` | An inference or assumption |
    | `desconocida` | Missing information |
 
-3. Resolve gaps the supplied sources can answer. Cite the source for each answer. Ask the user a targeted question only about information still undocumented after this review. If delegated, send the question through the coordinating session. Record the sources checked, the open question, and its impact. If the user confirms the information, set `evidence_status` to `documentada` and cite the confirmation in `provenance`.
+3. Read the **Field guide** in step 4 of the Pohl sequence in `.kataliarc/metamodel/process.md`. Review each entity and each scenario field by field. Fill a field only when the sources support it. Cite the source for each answer.
+
+   Ask one question for each field the sources leave empty. Use the field's meaning to decide what to ask. Use the terms and details of the case. Keep field names out of client questions. If delegated, send each question through the coordinating session.
+
+   **Hypothetical example**
+
+   - Source: "When the lab uploads a result, the patient gets a notice."
+   - Gap: `response_measure`
+   - Question: "Within how many minutes must the notice arrive?"
+
+   If the client confirms the information, set `evidence_status` to `documentada`. Cite the confirmation in `provenance`.
+
+   If the client does not answer, add an entry to each affected scenario's `missing_information`. Start with the exact field name. Follow it with the question, the sources checked and the impact. If the scenario does not exist yet, keep the entry in `context.md` until you can link it.
 
    You may proceed with a recorded assumption if confirmation is unavailable for a noncritical gap. Put the assumption in `assumption` and its risk in `risk`. Explain the effect on the decision in `impact`. Set the source record's `evidence_status` to `inferencia/hipótesis`. Dependent work stays provisional.
 

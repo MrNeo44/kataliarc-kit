@@ -182,6 +182,63 @@ def test_validate_rejects_incomplete_noncritical_assumption(tmp_path, monkeypatc
     assert f"business_goals[0]: inferred source records require {missing_field}" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("field", ["stimulus", "environment", "response", "response_measure"])
+def test_validate_warns_only_for_unrecorded_scenario_gaps(tmp_path, monkeypatch, capsys, field):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    path = Path(".kataliarc/context.json")
+    context = cli.load_json(path)
+    scenario = {
+        "id": "QS-01", "description": "Notify the patient", "quality_attribute": "performance",
+        "priority": "pendiente", "mandatory": False, "stimulus": "The lab uploads a result.",
+        "environment": "During peak hours", "response": "Notify the patient.",
+        "response_measure": {"metric": "delivery time", "value": 2, "unit": "min"},
+    }
+    context["quality_scenarios"] = [scenario]
+    capsys.readouterr()
+
+    def validate_scenario():
+        path.write_text(json.dumps(context), encoding="utf-8")
+        assert cli.validate() == 0
+        return capsys.readouterr().err
+
+    assert validate_scenario() == ""
+    del scenario[field]
+    scenario["missing_information"] = [f"Confirm {field} with the client."]
+    warning = validate_scenario()
+    assert "Warning:" in warning and "QS-01" in warning and field in warning
+    assert len(warning.splitlines()) == 1
+
+    scenario["missing_information"] = [f"{field}: Clarify delivery. Checked the lab brief. Testing is pending."]
+    assert validate_scenario() == ""
+
+
+def test_validate_distinguishes_response_from_measure_and_preserves_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.init("codex") == 0
+    path = Path(".kataliarc/context.json")
+    context = cli.load_json(path)
+    context["quality_scenarios"] = [
+        {
+            "id": "QS-01", "description": "Send a notice", "quality_attribute": "performance",
+            "priority": "M", "mandatory": False, "stimulus": "Upload", "environment": "Normal load",
+            "response": "  ", "missing_information": ["response_measure: How soon must the notice arrive?"],
+        },
+        {
+            "id": "QS-02", "description": "Display the result", "quality_attribute": "performance",
+            "priority": "X", "mandatory": False, "stimulus": "Open", "environment": "Normal load",
+            "response": "Display the result", "response_measure": " ",
+            "missing_information": ["response: What must the portal show?"],
+        },
+    ]
+    path.write_text(json.dumps(context), encoding="utf-8")
+    assert cli.validate() == 1
+    warnings = [line for line in capsys.readouterr().err.splitlines() if line.startswith("Warning:")]
+    assert len(warnings) == 2
+    assert "QS-01" in warnings[0] and "response" in warnings[0] and "response_measure" not in warnings[0]
+    assert "QS-02" in warnings[1] and "response_measure" in warnings[1]
+
+
 def test_validate_rejects_unknown_scenario_source_id(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.init("codex") == 0
@@ -386,6 +443,31 @@ def test_design_cli_stops_asking_after_eof(tmp_path, monkeypatch):
         {"scenario_id": "QS-01", "status": "not_elicited", "reason": "incomplete"},
         {"scenario_id": "QS-03", "status": "not_elicited", "reason": "not_asked"},
     ]
+
+
+def test_pohl_field_guide_and_skill_copies():
+    package = Path(cli.__file__).parent
+    process = (package / "resources/metamodel/process.md").read_text(encoding="utf-8")
+    step = process.split("\n4. ", 1)[1].split("\n5. ", 1)[0]
+    guide = step.split("Field guide", 1)[1]
+    fields = {
+        "business_needs.description", "business_goals.description", "success_measure",
+        "business_requirements.description", "architectural_context", "constraints.description", "mandatory",
+        "source", "stimulus", "artifact", "environment", "response", "response_measure", "acceptance_criteria",
+    }
+    for field in fields:
+        assert f"`{field}`" in guide
+    installed = package.parents[1] / ".agents/skills/kataliarc-pohl/SKILL.md"
+    template = package / "templates/skills/pohl/SKILL.md"
+    assert installed.read_bytes() == template.read_bytes()
+    instructions = template.read_text(encoding="utf-8").split("\n3. ", 1)[1].split("\n4. ", 1)[0]
+    assert "Field guide" in instructions and "process.md" in instructions
+    assert "Hypothetical example" in instructions
+    assert "When the lab uploads a result, the patient gets a notice." in instructions
+    assert "Within how many minutes must the notice arrive?" in instructions
+    assert "| Field | What to look for |" not in instructions
+    for prompts in (cli.PROMPTS, cli.PROMPTS_EN):
+        assert ".kataliarc/metamodel/process.md" in prompts["elicit"]
 
 
 @pytest.mark.parametrize("provider", ["codex", "gemini"])
