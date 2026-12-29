@@ -8,6 +8,7 @@ import sys
 import subprocess
 from tempfile import NamedTemporaryFile
 from typing import Any, Optional
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 
@@ -711,16 +712,22 @@ def walton_decide() -> int:
 
 _TACIT_QUESTIONS = {
     "es": (
-        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto?",
+        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto? (Enter si no lo has visto)",
         "2. ¿Cómo lo resolviste?",
         "3. ¿Qué resultado observaste?",
     ),
     "en": (
-        "1. Have you encountered a similar scenario? Where and in what context?",
+        "1. Have you encountered a similar scenario? Where and in what context? (Press Enter if not)",
         "2. How did you solve it?",
         "3. What outcome did you observe?",
     ),
 }
+
+
+def _has_tacit_answer(answer: str) -> bool:
+    while answer and unicodedata.category(answer[-1]).startswith("P"):
+        answer = answer[:-1].rstrip()
+    return answer.casefold() not in {"", "no", "n", "nunca", "ninguno", "never", "none"}
 
 
 def _elicit_tacit_knowledge(scenarios: list[dict], language: str, *, ask_user: bool) -> list[dict]:
@@ -732,26 +739,34 @@ def _elicit_tacit_knowledge(scenarios: list[dict], language: str, *, ask_user: b
             continue
         scenario_id = scenario["id"]
         record = {"scenario_id": scenario_id, "status": "not_elicited", "reason": "not_asked"}
-        if interactive:
-            print(f"\n{scenario_id} — {scenario.get('quality_attribute') or ''}")
-            print(scenario.get("description") or "")
-            record["reason"] = "incomplete"
-            try:
-                project_context, solution, observed_outcome = [input(f"{question} ").strip() for question in questions]
-            except EOFError:
-                interactive = False
-            else:
-                if project_context and solution and observed_outcome:
-                    record.update(
-                        status="elicited",
-                        reason="answered",
-                        project_context=project_context,
-                        solution=solution,
-                        observed_outcome=observed_outcome,
-                        provenance=TACIT_USER_PROVENANCE,
-                        evidence_status="inferencia/hipótesis",
-                    )
         elicitation.append(record)
+        if not interactive:
+            continue
+
+        print(f"\n{scenario_id} — {scenario.get('quality_attribute') or ''}")
+        print(scenario.get("description") or "")
+        record["reason"] = "incomplete"
+        try:
+            project_context = input(f"{questions[0]} ").strip()
+            if not _has_tacit_answer(project_context):
+                record["reason"] = "not_seen"
+                continue
+            solution = input(f"{questions[1]} ").strip()
+            observed_outcome = input(f"{questions[2]} ").strip()
+        except EOFError:
+            interactive = False
+            continue
+
+        if _has_tacit_answer(solution) and _has_tacit_answer(observed_outcome):
+            record.update(
+                status="elicited",
+                reason="answered",
+                project_context=project_context,
+                solution=solution,
+                observed_outcome=observed_outcome,
+                provenance=TACIT_USER_PROVENANCE,
+                evidence_status="inferencia/hipótesis",
+            )
     return elicitation
 
 

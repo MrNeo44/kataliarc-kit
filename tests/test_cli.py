@@ -361,12 +361,12 @@ def _run_design_cli(monkeypatch, artifacts, *flags):
 
 @pytest.mark.parametrize(("language", "questions"), [
     ("en", [
-        "1. Have you encountered a similar scenario? Where and in what context?",
+        "1. Have you encountered a similar scenario? Where and in what context? (Press Enter if not)",
         "2. How did you solve it?",
         "3. What outcome did you observe?",
     ]),
     ("es", [
-        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto?",
+        "1. ¿Has visto un escenario parecido? ¿Dónde y en qué contexto? (Enter si no lo has visto)",
         "2. ¿Cómo lo resolviste?",
         "3. ¿Qué resultado observaste?",
     ]),
@@ -408,6 +408,44 @@ def test_design_cli_records_complete_answers_and_discards_partial_answers(tmp_pa
     assert "QS-01 — availability\nHypothetical order recovery" in output
     assert "QS-03 — performance\nHypothetical checkout latency" in output
     assert "Hypothetical blocked audit" not in output
+
+
+@pytest.mark.parametrize("answer", ["No", "", "  ", "n.", "NUNCA!", "Ninguno…", "Never.", "NONE?!"])
+def test_design_skips_followups_only_for_the_unseen_scenario(tmp_path, monkeypatch, answer):
+    artifacts = _prepare_design_project(tmp_path, monkeypatch, "es")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    prompts = []
+    context = "No en este rubro, pero sí en un banco"
+    answers = iter([answer, context, "Agregamos una réplica.", "La consulta tardó un segundo."])
+
+    def respond(prompt):
+        prompts.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", respond)
+    first, following = _run_design_cli(monkeypatch, artifacts)
+    assert [prompt.split(".")[0] for prompt in prompts] == ["1", "1", "2", "3"]
+    assert first == {"scenario_id": "QS-01", "status": "not_elicited", "reason": "not_seen"}
+    assert following["scenario_id"] == "QS-03"
+    assert following["status"] == "elicited"
+    assert following["project_context"] == context
+
+
+@pytest.mark.parametrize(("solution", "outcome"), [
+    ("No.", "Recovery took a minute"),
+    ("Switched regions", "NONE!"),
+    ("Switched regions", ""),
+])
+def test_design_discards_incomplete_experience(monkeypatch, solution, outcome):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    answers = iter(["An order service", solution, outcome])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    scenarios = [{"id": "QS-01", "scenario_readiness": "ready"}]
+    assert cli._elicit_tacit_knowledge(scenarios, "en", ask_user=True) == [
+        {"scenario_id": "QS-01", "status": "not_elicited", "reason": "incomplete"},
+    ]
 
 
 @pytest.mark.parametrize(("stdin_is_tty", "stdout_is_tty", "flags"), [

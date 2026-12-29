@@ -77,9 +77,9 @@ Pohl does not propose tactics or alternatives.
 
 ## Toulmin design sequence
 
-1. Consult relevant architectural knowledge (T1). Read `change_request` first when present. Address the note in `tactics.md`. Before showing a proposal for a non-blocked scenario, ask the user about prior experience, their solution, and the outcome they saw. In a terminal, `kataliarc toulmin design` asks all three questions before launching the agent unless `--no-ask` is set. It saves the outcome under `tacit_elicitation` in `.kataliarc/toulmin-input.json`.
+1. Consult relevant architectural knowledge (T1). Read `change_request` first when present. Address the note in `tactics.md`. Before proposing a design, ask about a similar case for each non-blocked scenario. In a terminal, `kataliarc toulmin design` asks before launching the agent unless `--no-ask` is set. If the first answer is blank or a standalone negative, the CLI records `not_elicited` with reason `not_seen` and moves to the next scenario. Otherwise, it asks about the solution and the observed outcome. It saves the outcome under `tacit_elicitation` in `.kataliarc/toulmin-input.json`.
 
-   A complete account becomes a `ProjectExperience`. If any question goes unanswered or nobody can answer, record that tacit knowledge was not elicited. Then record relevant model knowledge as an `ExpertHeuristic`.
+   A complete account becomes a `ProjectExperience`. A blank or standalone negative answer to either follow-up makes the account `incomplete`. Continue with model knowledge, the tactic catalog and historical ADRs. Record relevant model knowledge as an `ExpertHeuristic`.
 
    Identify an `Obstacle` for each distinct cause that could keep the scenario from meeting its response measure. Write a `Countermeasure` for each response. Choose a strategy of `prevent`, `reduce` or `mitigate`. Refine each response into one or more `ArchitecturalPolicy` records. State what the solution must do without naming a tactic. Run `kataliarc toulmin match`. The kit compares each policy with the catalog tactic’s `mechanism` field and retrieves related ADRs. Resolve the redundancy warnings.
 
