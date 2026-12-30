@@ -179,6 +179,7 @@ def compose_sections(root: Path, evaluation: dict | None = None) -> dict:
         "alternatives_considered": {
             "all": alternatives,
             "discarded": [item for item in alternatives if item["id"] in discarded_ids],
+            "discarded_tactics": tactics.get("discarded_tactics", []),
             "discarded_during_assembly": tactics.get("discarded_alternatives", []),
         },
         **({"blocked_scenarios": list(blocked.values())} if blocked else {}),

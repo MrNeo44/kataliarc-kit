@@ -369,3 +369,156 @@ def test_architect_difficulty_does_not_break_a_priority_tie(project):
             scenario["difficulty"] = difficulty
         _write(path, context)
         assert [item["tactic_ids"] for item in _assemble(root)["alternatives"]] == [["T-A"], ["T-B"]]
+
+
+def _record_harms(root, harms):
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    for tactic in data["tactics"]:
+        if tactic["id"] in harms:
+            tactic["harms"] = [
+                {"scenario_id": scenario_id, "reason": f"Delays {scenario_id}."}
+                for scenario_id in harms[tactic["id"]]
+            ]
+    _write(path, data)
+
+
+@pytest.mark.parametrize("priorities", [("A", "M"), ("M", "M"), ("pendiente", "A"), ("M", "pendiente")])
+def test_t2_keeps_ties_lower_harms_and_unconfirmed_priorities(project, priorities):
+    root = project([("T-A",), ("T-B",)], priorities=priorities)
+    _record_harms(root, {"T-A": ["QS-02"]})
+    result = _assemble(root)
+    assert result["discarded_tactics"] == []
+    [alternative] = result["alternatives"]
+    assert alternative["tactic_ids"] == ["T-A", "T-B"]
+    [tradeoff] = alternative["tradeoffs"]
+    assert tradeoff["origin"] == "tradeoff_point"
+    assert tradeoff["favored_tactic_id"] == "T-A"
+
+
+def test_t2_discard_leaves_an_explicit_loss_and_can_be_reversed(project, capsys):
+    root = project([("T-A",), ("T-B",)], priorities=("M", "A"), interactions=[_interaction("T-A", "T-B")])
+    _record_harms(root, {"T-A": ["QS-02"]})
+    path = root / "tactics.json"
+    initial = path.read_bytes()
+    assert cli.toulmin_analyze() == 0
+    assert path.read_bytes() == initial
+    messages = capsys.readouterr()
+    assert "Discarded 1" in messages.out
+    assert "POL-01" in messages.err and "T1" in messages.err
+    report = cli.load_json(root / "tradeoff-analysis.json")
+    assert report["discarded_tactics"] == [{
+        "tactic_id": "T-A", "favored_scenario_ids": ["QS-01"], "harmed_scenario_ids": ["QS-02"],
+        "reasons": ["Delays QS-02."], "rule": "harms_more_relevant_scenario",
+    }]
+    assert report["policies_without_tactics"] == ["POL-01"]
+    assert report["tradeoff_points"] == []
+    assert [item["tactic_id"] for item in report["sensitivity_points"]] == ["T-B"]
+    assert cli.toulmin_assemble() == 0
+    result = cli.load_json(path)
+    assert result["discarded_tactics"] == report["discarded_tactics"]
+    [alternative] = result["alternatives"]
+    assert alternative["tactic_ids"] == ["T-B"]
+    assert alternative["uncovered_scenario_ids"] == ["QS-01"]
+    [loss] = alternative["tradeoffs"]
+    assert loss["origin"] == "tactic_discard"
+    assert loss["removed_tactic_id"] == "T-A"
+    assert loss["positive_effects"] == ["QS-02"]
+    assert loss["negative_effects"] == ["QS-01"]
+    assert loss["affected_scenario_ids"] == ["QS-01", "QS-02"]
+    assert cli.validate() == 0
+    alternative["tactic_ids"].append("T-A")
+    _write(path, result)
+    assert cli.validate() == 1
+    assert "uses discarded tactic T-A" in capsys.readouterr().err
+
+    context = cli.load_json(root / "context.json")
+    context["quality_scenarios"][0]["priority"] = "A"
+    _write(root / "context.json", context)
+    before = path.read_bytes()
+    assert cli.toulmin_assemble() == 2
+    assert "tradeoff-analysis.json is stale" in capsys.readouterr().err
+    assert path.read_bytes() == before
+    result = _assemble(root)
+    assert result["discarded_tactics"] == []
+    assert len(result["alternatives"]) == 2
+
+
+def test_discard_recomputes_sensitivity_and_preserves_a_replacement(project):
+    root = project([("T-A", "T-B"), ("T-C",)], priorities=("M", "A"))
+    _record_harms(root, {"T-A": ["QS-02"]})
+    result = _assemble(root)
+    report = cli.load_json(root / "tradeoff-analysis.json")
+    assert report["policies_without_tactics"] == []
+    assert [point["tactic_id"] for point in report["sensitivity_points"]] == ["T-B", "T-C"]
+    [alternative] = result["alternatives"]
+    assert alternative["tactic_ids"] == ["T-B", "T-C"]
+    assert alternative["tradeoffs"] == []
+    assert alternative["uncovered_scenario_ids"] == []
+    assert cli.validate() == 0
+
+
+@pytest.mark.parametrize("mandatory", [(2,), (1, 2)])
+def test_t2_mandatory_harm_overrides_even_a_mandatory_benefit(project, mandatory):
+    root = project([("T-A",), ("T-B",)], mandatory=mandatory)
+    _record_harms(root, {"T-A": ["QS-02"]})
+    assert cli.toulmin_analyze() == 0
+    [discard] = cli.load_json(root / "tradeoff-analysis.json")["discarded_tactics"]
+    assert discard["rule"] == "harms_mandatory_scenario"
+    before = (root / "tactics.json").read_bytes()
+    assert cli.toulmin_assemble() == (2 if 1 in mandatory else 0)
+    if 1 in mandatory:
+        assert (root / "tactics.json").read_bytes() == before
+
+
+def test_t2_uses_highest_relevance_on_both_sides(project):
+    root = project([("T-A",), ("T-B",), ("T-A",), ("T-C",)], priorities=("B", "M", "A", "B"))
+    _record_harms(root, {"T-A": ["QS-02"], "T-C": ["QS-02", "QS-03"]})
+    result = _assemble(root)
+    [discard] = result["discarded_tactics"]
+    assert discard["tactic_id"] == "T-C"
+    assert discard["harmed_scenario_ids"] == ["QS-02", "QS-03"]
+    [point] = cli.load_json(root / "tradeoff-analysis.json")["tradeoff_points"]
+    assert point["favored_scenario_ids"] == ["QS-01", "QS-03"]
+
+
+def test_no_candidates_after_analysis_preserves_tactics(project, capsys):
+    root = project([("T-A",), ("T-B",)], mandatory=(1, 2))
+    _record_harms(root, {"T-A": ["QS-02"], "T-B": ["QS-01"]})
+    before = (root / "tactics.json").read_bytes()
+    assert cli.toulmin_analyze() == 0
+    assert cli.load_json(root / "tradeoff-analysis.json")["policies_without_tactics"] == ["POL-01", "POL-02"]
+    assert cli.toulmin_assemble() == 2
+    assert "No candidate tactics remain" in capsys.readouterr().err
+    assert (root / "tactics.json").read_bytes() == before
+
+
+def test_discard_traces_only_the_policy_that_lost_coverage(project):
+    root = project([("T-A", "T-B"), ("T-A",), ("T-C",)], priorities=("B", "M", "A"))
+    _record_harms(root, {"T-A": ["QS-03"]})
+    output = _assemble(root)
+    [alternative] = output["alternatives"]
+    assert alternative["policy_assignments"] == {"POL-01": "T-B", "POL-03": "T-C"}
+    assert alternative["uncovered_scenario_ids"] == ["QS-02"]
+    [loss] = alternative["tradeoffs"]
+    assert loss["negative_effects"] == ["QS-02"]
+    assert loss["positive_effects"] == ["QS-03"]
+    assert cli.validate() == 0
+
+
+def test_t2_ignores_difficulty_and_self_harm_and_renumbers_surviving_points(project):
+    root = project([("T-A", "T-B"), ("T-C",)], priorities=("M", "A"), mandatory=(2,))
+    _record_harms(root, {"T-A": ["QS-02"], "T-C": ["QS-02", "QS-01"]})
+    assert cli.toulmin_analyze() == 0
+    report = cli.load_json(root / "tradeoff-analysis.json")
+    [point] = report["tradeoff_points"]
+    assert point["id"] == "TP-01"
+    assert point["tactic_id"] == "T-C"
+    assert point["harmed_scenario_ids"] == ["QS-01"]
+    context = cli.load_json(root / "context.json")
+    for scenario, difficulty in zip(context["quality_scenarios"], ("A", "B")):
+        scenario["difficulty"] = difficulty
+    _write(root / "context.json", context)
+    assert cli.toulmin_assemble() == 0
+    assert cli.toulmin_analyze() == 0
+    assert cli.load_json(root / "tradeoff-analysis.json") == report

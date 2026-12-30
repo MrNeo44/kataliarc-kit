@@ -121,6 +121,51 @@ def test_walton_question_selection(example, tmp_path, monkeypatch, backing, trad
     ]
 
 
+def test_walton_compensation_traces_the_cost_of_a_t2_discard(example, tmp_path, monkeypatch):
+    context, tactics = _inputs(example)
+    [alternative] = tactics["alternatives"]
+    tradeoff = {
+        "id": "ALT-003-TO-01", "origin": "tactic_discard", "removed_tactic_id": "T-SCALE",
+        "positive_effects": ["QS-02"], "negative_effects": ["QS-01"],
+        "affected_scenario_ids": ["QS-01", "QS-02"], "description": "Protect consistency.",
+    }
+    alternative.update(tactic_ids=["T-CACHE"], uncovered_scenario_ids=["QS-01"], tradeoffs=[tradeoff])
+    tactics["discarded_tactics"] = [{
+        "tactic_id": "T-SCALE", "favored_scenario_ids": ["QS-01"], "harmed_scenario_ids": ["QS-02"],
+        "reasons": ["The new replica can serve stale reads."], "rule": "harms_mandatory_scenario",
+    }]
+    tactics["scenario_arguments"][0]["tactic_id"] = "T-SCALE"
+    root = _initialize(tmp_path, monkeypatch, example)
+    assert cli.walton_questions() == 0
+    [selected] = cli.load_json(root / "walton-questions.json")["arguments"]
+    assert selected["argument_ref"] == "ARG-02"
+    assert selected["schemes"] == BASE_SCHEMES + ["compensation"]
+    questions = [item for item in selected["questions"] if item["scheme"] == "compensation"]
+    assert [item["cq_id"] for item in questions] == ["CQ1", "CQ2", "CQ3", "CQ4"]
+
+    draft = example["evaluation"]
+    uncovered, protected = draft["assessments"]
+    uncovered["argument_assessments"] = []
+    [argument] = protected["argument_assessments"]
+    argument["schemes"] = selected["schemes"]
+    costs = [
+        (tradeoff["id"], "The project has no estimate for the cost of missing the latency target."),
+        ("T-CACHE", "The retained cache lacks a maintenance cost estimate."),
+        ("T-SCALE", "No benchmark compares the latency of other scaling tactics."),
+        ("QS-02", "The project has not quantified the benefit of protecting consistency."),
+    ]
+    for question, (reference, answer) in zip(questions, costs):
+        argument["answers"].append({
+            "scheme": "compensation", "cq_id": question["cq_id"], "result": "OPEN", "answer": answer,
+            "evidence_refs": [{"kind": "INFERENCIA", "reference": reference}],
+        })
+    _write(root / "evaluation.json", draft)
+    final = finalize_evaluation(cli.load_json(root / "evaluation.json"), context, tactics, artifacts_dir=root)
+    [result] = final["alternative_results"]
+    assert result["tradeoffs"] == [tradeoff]
+    assert result["open_cqs"][-1]["evidence_refs"] == [{"kind": "INFERENCIA", "reference": "QS-02"}]
+
+
 def test_walton_questions_command_writes_deterministic_id_order(example, tmp_path, monkeypatch):
     context, tactics = _inputs(example)
     tactics["alternatives"].append({

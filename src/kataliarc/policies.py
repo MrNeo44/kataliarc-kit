@@ -269,7 +269,7 @@ def _alternative_coverage_errors(
         if set(alternative.get("uncovered_scenario_ids", [])) != uncovered:
             errors.append(f"tactics.json: {alternative_id} must record exactly its uncovered scenarios in uncovered_scenario_ids")
         recorded_losses = {
-            scenario_id for tradeoff in alternative.get("tradeoffs", []) if tradeoff["origin"] == "priority_conflict"
+            scenario_id for tradeoff in alternative.get("tradeoffs", []) if tradeoff["origin"] in ("priority_conflict", "tactic_discard")
             for scenario_id in tradeoff["negative_effects"]
             if scenario_id in tradeoff["affected_scenario_ids"]
         }
@@ -292,7 +292,7 @@ def validate_policy_coverage(
         "properties": {
             key: schema["properties"][key] for key in (
                 "tactics", "alternatives", "discarded_policies", "discarded_countermeasures", "discarded_obstacles", "redundancy_resolutions",
-                "adr_assessments", "discarded_alternatives", "tactic_interactions",
+                "adr_assessments", "discarded_tactics", "discarded_alternatives", "tactic_interactions",
             )
         },
     }
@@ -398,7 +398,7 @@ def validate_policy_coverage(
     )
 
     alternatives = tactics.get("alternatives", [])
-    assembled = "discarded_alternatives" in tactics or any(
+    assembled = "discarded_tactics" in tactics or "discarded_alternatives" in tactics or any(
         "policy_assignments" in item or "uncovered_scenario_ids" in item for item in alternatives
     )
     retained_obstacle_scenarios = {key: obstacle_scenarios[key] for key in retained_obstacles}
@@ -406,9 +406,17 @@ def validate_policy_coverage(
         item["id"] for item in (scenarios or []) if item.get("mandatory") is True and item.get("scenario_readiness") != "blocked"
     }
     represented = {tactic_id for alternative in tactics.get("discarded_alternatives", []) for tactic_id in alternative["tactic_ids"]}
+    discarded_ids, discard_errors = _recorded_discards(
+        tactics.get("discarded_tactics", []), "tactic_id",
+        {tactic_id for tactic_id, policies in policies_by_tactic.items() if policies},
+    )
+    errors.extend(discard_errors)
+    represented.update(discarded_ids)
     for alternative in alternatives:
         alternative_id = alternative["id"]
         members = alternative.get("tactic_ids", [])
+        for tactic_id in sorted(discarded_ids.intersection(members)):
+            errors.append(f"tactics.json: {alternative_id} uses discarded tactic {tactic_id}")
         for tactic_id in sorted(evidence_only_tactics.intersection(members)):
             errors.append(f"tactics.json: {alternative_id} uses {tactic_id} without a chosen policy assignment")
         assignments, assignment_errors = _alternative_assignments(alternative, policies_by_tactic)
@@ -425,6 +433,8 @@ def validate_policy_coverage(
                     errors.append(f"tactics.json: {alternative_id} cites a trade-off point for a nonmember tactic")
                 continue
             removed = tradeoff["removed_tactic_id"]
+            if (tradeoff["origin"] == "tactic_discard") != (removed in discarded_ids):
+                errors.append(f"tactics.json: {alternative_id} trade-off origin disagrees with discarded_tactics for {removed}")
             if removed in members or not policies_by_tactic.get(removed):
                 errors.append(f"tactics.json: {alternative_id} has an invalid removed tactic {removed} in a trade-off")
             else:
