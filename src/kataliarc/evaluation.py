@@ -225,6 +225,7 @@ def _question_plan(context: dict, tactics: dict, artifacts_dir: Path | None) -> 
         records = {}
         selections[alternative_id, scenario_id] = records
         tradeoffs = alternatives[alternative_id].get("tradeoffs")
+        # S5 also applies when T2 removed the tactic and T3 recorded its cost on the alternative.
         has_tradeoff = isinstance(tradeoffs, list) and bool(tradeoffs)
         for argument_ref, argument in sorted(arguments.items()):
             backing = json.dumps(argument.get("backing", []), ensure_ascii=False)

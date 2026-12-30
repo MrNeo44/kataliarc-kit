@@ -804,10 +804,10 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
         "OBS-NN", "CM-NN", "POL-NN", "countermeasure_id", "prevent", "reduce", "mitigate", policy_wording,
     ))
     assert all(fragment in match_step for fragment in ("kataliarc toulmin match", "--no-rag", "redundancy_resolutions"))
-    assert re.findall(r"(?<!–)\bQ[1-5](?= )", review_step) == ["Q1", "Q2", "Q3", "Q4", "Q5"]
+    assert re.findall(r"(?<!–)\bQ[1-5](?= )", review_step) == ["Q1", "Q2", "Q3", "Q4"]
     assert all(fragment in review_step for fragment in ("tactics.md", no_boost))
     assert all(fragment in adr_step for fragment in (
-        "rag.results", "policy-matches.json", "adr_matches", "Q2–Q4", "adr_assessments", "generalized_to",
+        "rag.results", "policy-matches.json", "adr_matches", "Q2–Q3", "adr_assessments", "generalized_to",
         "Generalize" if language == "en" else "Generaliza",
     ))
     assert "candidate_tactics_by_scenario" not in prompt
@@ -820,12 +820,12 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
 
 @pytest.mark.parametrize(("language", "keep", "assemble", "old_rule"), [
     (
-        "en", "keep every tactic that passes Q1–Q5 for a policy",
+        "en", "keep every tactic that passes Q1–Q4 for a policy",
         "Each alternative uses one tactic per policy it relies on.",
         "choose one tactic whose mechanism satisfies each retained policy",
     ),
     (
-        "es", "conserva todas las tácticas que pasen Q1–Q5 para una política",
+        "es", "conserva todas las tácticas que pasen Q1–Q4 para una política",
         "Cada alternativa usa una táctica por cada política en la que se apoya.",
         "elige una táctica cuyo mecanismo satisfaga cada política retenida",
     ),
@@ -833,7 +833,9 @@ def test_design_prompt_orders_obstacles_and_policies_before_adrs(
 def test_design_prompt_keeps_tactics_before_choosing_them_in_alternatives(language, keep, assemble, old_rule):
     prompt = build_design_prompt(Path(".kataliarc/toulmin-input.json"), language)
     assert keep in prompt and assemble in prompt
-    assert prompt.index(keep) < prompt.index(assemble)
+    assert prompt.index(keep) < prompt.index("toulmin analyze") < prompt.index("toulmin assemble") < prompt.index(assemble)
+    assert "Q5" not in prompt
+    assert all(key in prompt for key in ("mechanism", "harms", "discarded_tactics", "policies_without_tactics", "tactic_discard"))
     assert old_rule not in prompt
 
 
@@ -1257,8 +1259,11 @@ def test_discarded_adr_assessment_requires_an_applicability_question_and_reason(
     assert "'failed_question' is a required property" in " ".join(validate_policy_coverage(tactics, data, report))
     assessment["failed_question"] = "Q1"
     assert validate_policy_coverage(tactics, data, report)
-    assessment["failed_question"] = "Q2"
-    assert validate_policy_coverage(tactics, data, report) == []
+    assessment["failed_question"] = "Q4"
+    assert validate_policy_coverage(tactics, data, report)
+    for question in ("Q2", "Q3"):
+        assessment["failed_question"] = question
+        assert validate_policy_coverage(tactics, data, report) == []
     del assessment["reason"]
     assert "'reason' is a required property" in " ".join(validate_policy_coverage(tactics, data, report))
 
@@ -1414,10 +1419,11 @@ def test_obstacle_metamodel_and_skill_mirrors():
         assert template == (root / f".agents/skills/kataliarc-{role}/SKILL.md").read_bytes()
         assert (b"policies.json" if role == "toulmin" else b"walton-schemes.json") in template
     skill = (package / "templates/skills/toulmin/SKILL.md").read_text(encoding="utf-8")
-    assert all(f"**Q{number}.**" in skill for number in range(1, 6))
+    assert re.findall(r"\*\*Q(\d+)\.\*\*", skill) == ["1", "2", "3", "4"]
+    assert skill.index("## T2.") < skill.index("## T3.")
     assert all(fragment in skill for fragment in (
-        "architectural policies", "Q2–Q4", "Generalize each kept decision", "adr_assessments",
-        "keep every tactic that passes Q1–Q5 for a policy", "Each alternative uses one tactic per policy it relies on.",
+        "architectural policies", "Q2–Q3", "Generalize each kept decision", "adr_assessments",
+        "keep every tactic that passes Q1–Q4 for a policy", "Each alternative uses one tactic per policy it relies on.",
     ))
     assert "choose one tactic whose mechanism satisfies each retained policy" not in skill
     walton = (package / "templates/skills/walton/SKILL.md").read_text(encoding="utf-8")

@@ -386,7 +386,7 @@ def _validate_toulmin_policies(tactics: dict) -> list[str]:
         )
         if covers_hypotheses or has_policy_origins or has_policy_assignments or {
             "discarded_mechanisms", "discarded_policies", "discarded_countermeasures", "discarded_obstacles",
-            "redundancy_resolutions", "discarded_alternatives",
+            "redundancy_resolutions", "discarded_tactics", "discarded_alternatives",
         }.intersection(tactics) or tactics.get("adr_assessments"):
             return ["tactics.json: obstacle, countermeasure, and policy references require policies.json"]
         return []
@@ -546,9 +546,17 @@ PROMPTS = {
     ),
     "design": (
         "Lista los escenarios con scenario_readiness blocked y sus IDs de origen en blocked_by. "
-        "Exclúyelos del diseño de tácticas y alternativas. Para los demás escenarios, propone tácticas, argumentos Toulmin, "
-        "interacciones y los daños de cada táctica en harms. Ejecuta kataliarc toulmin analyze y luego kataliarc toulmin assemble. "
-        "Documenta las alternativas generadas. "
+        "Exclúyelos del diseño de tácticas y alternativas. T1: recopila experiencia y heurísticas. "
+        "Identifica obstáculos, contramedidas y políticas. Ejecuta kataliarc toulmin match. "
+        "Revisa las tácticas con Q1–Q4 y los fragmentos de ADR con Q2–Q3. "
+        "Adapta cada táctica en mechanism. Deja los daños a otros escenarios para T2. "
+        "T2: registra cada daño individual en harms con scenario_id y reason. Ejecuta kataliarc toulmin analyze. "
+        "El Kit compara las relevancias máximas. Descarta la táctica si daña un escenario obligatorio "
+        "o si el daño supera el beneficio con ambas prioridades conocidas. La dificultad no influye. "
+        "Revisa discarded_tactics y vuelve a T1 para buscar otra táctica por cada ID de policies_without_tactics. "
+        "T3: registra las interacciones y ejecuta kataliarc toulmin assemble. El Kit combina las tácticas restantes "
+        "por política y resuelve los choques por relevancia. Explica cada alternativa y sus trade-offs tactic_discard. "
+        "T4: desarrolla los argumentos de Toulmin. "
         "Distingue hipótesis de evidencia y mantén provisional el diseño basado en supuestos."
     ),
     "evaluate": (
@@ -558,7 +566,7 @@ PROMPTS = {
         "Responde todas las preguntas críticas en el orden del listado, sin agregar, quitar ni reordenar preguntas. "
         "En evaluation.json registra scheme, cq_id, answer, evidence_refs y result "
         "(SATISFIED, DEFEATED, OPEN o MITIGATED). Cita evidencia DIRECTA para DEFEATED y registra la mitigación en mitigation para MITIGATED. "
-        "Usa los trade-offs de T3 para responder las preguntas de compensación. "
+        "Aplica S5 a los trade-offs de origen tactic_discard, priority_conflict y tradeoff_point. "
         "Escribe solo las evaluaciones de argumentos y las respuestas. El comando walton decide calcula los resultados."
     ),
 }
@@ -583,9 +591,17 @@ PROMPTS_EN = {
     ),
     "design": (
         "List every scenario with scenario_readiness blocked and its blocked_by source IDs. Exclude blocked scenarios from tactic and "
-        "alternative design. For the remaining scenarios, propose tactics, Toulmin arguments, and interactions. "
-        "Record harms for each retained tactic. Run kataliarc toulmin analyze and then kataliarc toulmin assemble. "
-        "Document the generated alternatives. "
+        "alternative design. T1: elicit experience and heuristics. "
+        "Identify obstacles, countermeasures and policies. Run kataliarc toulmin match. "
+        "Review tactics with Q1–Q4 and ADR fragments with Q2–Q3. "
+        "Adapt each tactic in mechanism. Leave harm to other scenarios for T2. "
+        "T2: list each tactic's individual harms with scenario_id and reason in harms. Run kataliarc toulmin analyze. "
+        "The kit compares the highest relevance on each side. It discards a tactic if it harms a mandatory scenario "
+        "or if harm outranks benefit and both ranks are known. Difficulty has no effect. "
+        "Review discarded_tactics and return to T1 to find a replacement for each ID in policies_without_tactics. "
+        "T3: record interactions and run kataliarc toulmin assemble. The kit combines the surviving tactics by policy "
+        "and resolves clashes by relevance. Explain each alternative and its tactic_discard trade-offs. "
+        "T4: construct the Toulmin arguments. "
         "Distinguish hypotheses from evidence and keep design based on assumptions provisional."
     ),
     "evaluate": (
@@ -595,7 +611,7 @@ PROMPTS_EN = {
         "Answer every listed critical question in order. Do not add, remove, or reorder questions. "
         "In evaluation.json record scheme, cq_id, answer, evidence_refs, and result "
         "(SATISFIED, DEFEATED, OPEN, or MITIGATED). Cite DIRECTA evidence for DEFEATED and fill in mitigation for MITIGATED. "
-        "Use the recorded T3 trade-offs when answering compensation questions. "
+        "Apply S5 compensation questions to tactic_discard, priority_conflict and tradeoff_point. "
         "Write the argument assessments and answers. The walton decide command calculates the outcomes."
     ),
 }
@@ -969,16 +985,18 @@ def _read_tactics_for_assembly(path: Path, hypotheses: dict, report: dict, scena
     tactics = load_json(path)
     if not isinstance(tactics, dict) or not isinstance(tactics.get("tactics"), list):
         raise ValueError("tactics.json: expected an object with a tactics array")
-    inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_alternatives")}
+    inputs = {key: value for key, value in tactics.items() if key not in ("alternatives", "discarded_tactics", "discarded_alternatives")}
     errors = validate_policy_coverage(inputs, hypotheses, report, scenarios=scenarios)
     if errors:
         raise ValueError("\n".join(errors))
     return tactics, inputs
 
 
-def _verify_analysis_inputs(tactics: dict, hypotheses: dict) -> None:
+def _verify_analysis_inputs(tactics: dict, hypotheses: dict, scenarios: list[dict]) -> None:
     if load_json(DATA / "tactics.json") != tactics or load_policies(policies_path(DATA)) != hypotheses:
         raise ValueError("tactics.json or policies.json changed during processing. Run kataliarc toulmin analyze again.")
+    if collect_scenarios(DATA)[0] != scenarios:
+        raise ValueError("context.json changed during processing. Run kataliarc toulmin analyze again.")
 
 
 def toulmin_analyze() -> int:
@@ -986,16 +1004,23 @@ def toulmin_analyze() -> int:
     try:
         _, hypotheses, scenarios, report = _load_policy_inputs(policies_path(DATA))
         tactics, inputs = _read_tactics_for_assembly(DATA / "tactics.json", hypotheses, report, scenarios)
-        analysis = analyze_tradeoffs(inputs, hypotheses)
-        _verify_analysis_inputs(tactics, hypotheses)
+        analysis = analyze_tradeoffs(inputs, hypotheses, scenarios)
+        _verify_analysis_inputs(tactics, hypotheses, scenarios)
         _save_json(path, analysis)
     except (OSError, ValueError) as exc:
         print(f"Could not analyze Toulmin trade-offs: {exc}", file=sys.stderr)
         return 2
     print(
+        f"Discarded {len(analysis['discarded_tactics'])} tactics. "
         f"Marked {len(analysis['sensitivity_points'])} sensitivity points and "
         f"{len(analysis['tradeoff_points'])} trade-off points. Saved {path}."
     )
+    if analysis["policies_without_tactics"]:
+        print(
+            f"Warning: policies without tactics: {', '.join(analysis['policies_without_tactics'])}. "
+            "Return to T1 to find or derive another tactic for each policy.",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -1010,17 +1035,24 @@ def toulmin_assemble() -> int:
         if type(threshold) is not int or threshold < 0:
             raise ValueError("rag.alternatives_warning must be a nonnegative integer")
         tactics, inputs = _read_tactics_for_assembly(path, hypotheses, report, scenarios)
-        analysis = analyze_tradeoffs(inputs, hypotheses)
+        analysis = analyze_tradeoffs(inputs, hypotheses, scenarios)
         if not analysis_path.is_file():
             raise ValueError("tradeoff-analysis.json is missing. Run kataliarc toulmin analyze before assembling.")
         if load_json(analysis_path) != analysis:
             raise ValueError(stale_analysis)
         alternatives, discarded = assemble_alternatives(inputs, hypotheses, scenarios, analysis)
-        output = {**inputs, "alternatives": alternatives, "discarded_alternatives": discarded}
+        if not alternatives and not discarded:
+            raise ValueError("No candidate tactics remain after T2. Return to T1 to find or derive another tactic.")
+        output = {
+            **inputs,
+            "discarded_tactics": analysis["discarded_tactics"],
+            "alternatives": alternatives,
+            "discarded_alternatives": discarded,
+        }
         errors = validate_policy_coverage(output, hypotheses, report, scenarios=scenarios)
         if errors:
             raise ValueError("\n".join(errors))
-        _verify_analysis_inputs(tactics, hypotheses)
+        _verify_analysis_inputs(tactics, hypotheses, scenarios)
         if load_json(analysis_path) != analysis:
             raise ValueError(stale_analysis)
         _save_json(path, output)
@@ -1270,7 +1302,7 @@ def decide_action(
 
 
 _TOULMIN_MATCH_HELP = "Busca tácticas cuyo mecanismo satisface cada política"
-_TOULMIN_ANALYZE_HELP = "Marca los puntos de sensibilidad y trade-off de las tácticas retenidas"
+_TOULMIN_ANALYZE_HELP = "Descarta tácticas que dañan un escenario obligatorio o de mayor relevancia y marca los puntos de sensibilidad y trade-off de las restantes"
 _TOULMIN_ASSEMBLE_HELP = "Ensambla las combinaciones de tácticas por política"
 _WALTON_QUESTIONS_HELP = "Selecciona las preguntas críticas de cada argumento con las reglas S1–S5"
 

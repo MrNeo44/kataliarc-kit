@@ -99,7 +99,7 @@ When you select Codex in `kataliarc init`, KatalIArc installs three [native Code
 | Subagent | Definition | Responsibility |
 | --- | --- | --- |
 | `pohl` | `.codex/agents/pohl.toml` | Elicits context and quality scenarios. Records confirmed priorities and organizes the utility tree. |
-| `toulmin` | `.codex/agents/toulmin.toml` | Consults documented sources and elicits experience. Then proposes and justifies architectural alternatives. |
+| `toulmin` | `.codex/agents/toulmin.toml` | Consults documented sources and elicits experience. Then selects tactics, records harms and explains the alternatives the kit builds. |
 | `walton` | `.codex/agents/walton.toml` | Answers the critical questions the kit selects for Toulmin's arguments. |
 
 The guides under `.agents/skills/` describe each role's steps and artifact contracts. Each subagent follows its own guide, either `kataliarc-pohl`, `kataliarc-toulmin`, or `kataliarc-walton`.
@@ -156,7 +156,7 @@ kataliarc update --global --dry-run
 | `pohl prioritize` | Organizes the utility tree and priorities | Pohl, with client confirmation |
 | `toulmin design` | Proposes tactics and documents the generated alternatives | Toulmin |
 | `toulmin match` | Matches saved architectural policies to catalog tactics and historical ADRs | None |
-| `toulmin analyze` | Marks sensitivity and trade-off points in retained tactics | Deterministic rules |
+| `toulmin analyze` | Discards tactics by scenario relevance and marks points on the remaining tactics | Deterministic rules |
 | `toulmin assemble` | Generates all policy-tactic combinations and resolves unmitigated clashes | Deterministic rules |
 | `walton questions` | Selects critical questions per argument using rules S1–S5 | Deterministic rules |
 | `walton evaluate` | Answers the selected critical questions with evidence | Walton |
@@ -264,7 +264,7 @@ During `kataliarc walton evaluate`, Walton runs the selection command first. It 
 | `MITIGATED` | `REQUIERE_AJUSTE` | R3 | `MODIFICAR`, with its mitigations |
 | All answers `SATISFIED` | `CUMPLE` | R4 | `MANTENER` |
 
-The comparison lists the scenario values for each remaining alternative. If two alternatives each do better in a different scenario, the comparison records a trade-off. The proposed ADR includes those results, the T3 trade-offs, and the open questions.
+The comparison lists the scenario values for each remaining alternative. If two alternatives each do better in a different scenario, the comparison records a trade-off. The proposed ADR includes those results, T2 discards and reasons, T3 trade-offs, and open questions.
 
 On an existing installation, `kataliarc update` installs the schemes and refreshes the evaluation contract. Run `kataliarc walton evaluate` again for earlier assessments. Historical ADRs keep their original versions.
 
@@ -291,7 +291,7 @@ Before launching the agent, the CLI writes `.kataliarc/toulmin-input.json` with 
 
 The [ISO/IEC 25010:2023 product quality vocabulary](src/kataliarc/resources/metamodel/iso-25010-2023.json) covers all nine characteristics and 40 subcharacteristics. `init` and `update` place it in `.kataliarc/metamodel/`. The [tactic catalog](src/kataliarc/resources/tactics/catalog.json) covers the ten quality-attribute taxonomies from chapters 4–13 of [Software Architecture in Practice, fourth edition](https://www.informit.com/store/software-architecture-in-practice-9780136886099). Each entry gives the mechanism, conditions, and limitations. It also cites the chapter and figure. Lookup accepts English identifiers and Spanish aliases while keeping the original scenario labels.
 
-### Policy-based tactic selection
+### T1. Select tactics
 
 At T1, Toulmin identifies distinct causes that could prevent a scenario from meeting its response measure. This step adapts KAOS obstacle analysis from [van Lamsweerde and Letier (2000), *Handling Obstacles in Goal-Oriented Requirements Engineering*](https://doi.org/10.1109/32.879820). Toulmin writes `.kataliarc/policies.json`. Set `description`, `evidence_status` and `provenance` for every hypothesis. Use `inferencia/hipótesis` and `agent` for the last two fields.
 
@@ -336,27 +336,53 @@ The earlier `mechanism_max_per_scenario` key maps to `obstacle_max_per_scenario`
 
 The report in `.kataliarc/policy-matches.json` stores the embedding model and catalog SHA-256. It lists every tactic's score in order. It also records the one-based cut index, largest gap, selected count, and merged candidates. The CLI caches catalog vectors in `.kataliarc/cache/catalog-embeddings.json` by hash, model, and text fields. The recorded model, scores, policy inputs, and cache help you reproduce and audit the match. Repeated calls to the [OpenAI embeddings endpoint](https://developers.openai.com/api/reference/resources/embeddings/methods/create) can vary at the bit level.
 
-Toulmin reviews tactics with Q1–Q5 in order and stops at the first clear failure. The questions cover the policy, the scenario and its response measure, and the constraints. They also cover effects on other scenarios and the tactic's conditions and limitations. Toulmin records each discard with its first failed question. If a tactic harms an optional scenario with lower priority, it can stay with the trade-off recorded. Record uncertainty as an assumption.
+At T1, Toulmin reviews tactics with Q1–Q4 in order. Q1 checks whether the mechanism satisfies the policy. Q2 checks the scenario and response measure. Q3 checks the constraints. Q4 checks the tactic’s conditions and limitations. Stop at the first clear failure. Record the failed question and reason in `tactics.md`. Record uncertainty as an assumption. Defer harm to other scenarios to T2 for both tactics and ADRs.
 
-Keep all candidates that pass Q1–Q5. Record support for each `satisfies_policy_ids` entry. Explain each discard in `discarded_obstacles`, `discarded_countermeasures` or `discarded_policies`. Each retained obstacle needs a retained countermeasure. Each retained countermeasure needs a retained policy. If the search fails, state that the catalog, ADRs and experience yielded no candidates for that policy. The search has limited scope.
+Keep all candidates that pass Q1–Q4. Record support for each `satisfies_policy_ids` entry. Explain each discard in `discarded_obstacles`, `discarded_countermeasures` or `discarded_policies`. Each retained obstacle needs a retained countermeasure. Each retained countermeasure needs a retained policy. If the search fails, state that the catalog, ADRs and experience yielded no candidates for that policy. The search has limited scope.
 
-Keep the supported tactics for each policy. Record pairwise negative interactions under `tactic_interactions`. Each record has an ID, both tactic IDs, and a `mitigations` list.
+For each tactic that passes T1, write how it would work in this system in `mechanism`. T2 evaluates this adapted version.
 
 To migrate, add a `countermeasures` array to `policies.json`. Give each response a CM-NN ID and its parent obstacle ID. Replace each policy's `obstacle_id` with `countermeasure_id`. Replace `policy_max_per_obstacle` or `mechanism_max_per_obstacle` with the two limits above. Regenerate the design input and matches. Review each assignment against the new chain. The kit stops on legacy files and keys.
 
-### Analyze trade-offs and assemble alternatives
+### Migrate older ADR assessments
 
-Apply Q4 during review. Discard a tactic if it harms a mandatory scenario or one with higher confirmed priority. Record other harms in the retained tactic's `harms` array. Each entry needs `scenario_id` and `reason`.
+In an older `tactics.json`, check `adr_assessments` for `"failed_question": "Q4"`. Review each affected fragment again with Q2–Q3. Update its assessment. If it passes, clear the old failure and review the resulting tactic with Q1–Q4. Record any harm from the adapted tactic in `harms` at T2. Run analysis and assembly again.
 
-Run `kataliarc toulmin analyze` after T2. Read `.kataliarc/tradeoff-analysis.json`. A sensitivity point (SP-NN) marks the only retained tactic covering an obstacle. A trade-off point (TP-NN) marks a tactic that helps one scenario and harms another. Analysis records these points and leaves selection to later stages.
+### T2. Evaluate trade-offs
 
-At T3, run `kataliarc toulmin assemble`. A missing or stale analysis stops assembly. Repeat analysis after editing the hypotheses, tactics, discards or interactions. The kit generates every combination with one tactic per retained policy. Toulmin explains the results in `alternatives.md`. It uses policy and tactic IDs so the output can be reproduced. If a retained policy has no candidate, the kit reports its ID.
+Toulmin records every harm each adapted tactic causes on its own. Each `harms` entry in `tactics.json` needs a `scenario_id` and a `reason`. The kit makes the discard decision.
 
-The assembler resolves unmitigated negative interactions in tactic-pair ID order. Each tactic takes its highest recorded scenario priority. Mandatory ranks above A, M, and B. The assembler ignores difficulty. A tactic with only unconfirmed priorities ties with any non-mandatory tactic. A tie produces two variants. If each tactic in a conflicting pair serves a mandatory scenario, the kit adds an entry to `discarded_alternatives`. It records `unresolvable_mandatory_conflict` and warns that the combination needs review.
+Run `kataliarc toulmin analyze`. The kit uses the highest rank among scenarios the tactic covers through its policies. It compares that rank with the highest rank among other scenarios it harms. Mandatory ranks above A, M, B and pending. Difficulty has no effect.
 
-The `alternatives` in `.kataliarc/tactics.json` record the policy assignments and member tactics. They trace covered obstacles and countermeasures and list uncovered scenarios. A clash produces `origin: priority_conflict`. Each member tactic with a trade-off point adds `origin: tradeoff_point` and its point ID. Walton applies S5 to alternatives with trade-offs. Trace every uncovered scenario to its priority conflict. Walton applies S5 to alternatives that include either kind of trade-off. Mandatory scenarios need full coverage. The kit discards duplicate sets of member tactics and keeps the record of tactic removals.
+| Effect on another scenario | Result |
+| --- | --- |
+| Harms a mandatory scenario, even if it also helps a mandatory one | Discard under `harms_mandatory_scenario` |
+| Both ranks are known and harm outranks benefit | Discard under `harms_more_relevant_scenario` |
+| Lower harm, a tie or a pending rank in any other case | Keep |
 
-`kataliarc validate` checks where each candidate ended up. It must appear as a member of an alternative, in a discarded combination, or as the removed tactic in a trade-off.
+The command reports the discard count. It writes `.kataliarc/tradeoff-analysis.json` and leaves `tactics.json` unchanged. Each `discarded_tactics` entry records `tactic_id`, `favored_scenario_ids`, `harmed_scenario_ids`, `reasons` and `rule`. For each ID in `policies_without_tactics`, return to T1 to find or derive another tactic.
+
+The kit marks points only among survivors. A sensitivity point (SP-NN) marks the only surviving tactic covering an obstacle. A trade-off point (TP-NN) marks a surviving tactic that helps one scenario and harms another.
+
+### T3. Assemble and explain alternatives
+
+Record pairwise negative interactions under `tactic_interactions`. Each record has an ID, two tactic IDs and a `mitigations` list. Refresh the analysis if you add or change these records. Run `kataliarc toulmin assemble`. Assembly stops if the analysis is missing or stale. Run analysis again if you edit the hypotheses or tactics. Changes to priority or mandatory status in `context.json` can also invalidate it.
+
+The kit excludes tactics discarded in T2. It generates combinations in ID order with one tactic per policy that still has candidates. It copies `discarded_tactics` into `tactics.json` and regenerates that field on each assembly. The ADR records each discarded tactic and the reason for removal. If no tactic survives, assembly exits with code 2 and preserves `tactics.json`.
+
+The assembler resolves unmitigated negative interactions in tactic-pair ID order. Each tactic takes its highest recorded scenario priority. Mandatory ranks above A, M, and B. The assembler ignores difficulty. A tactic with only pending priorities ties with any non-mandatory tactic. A tie produces two variants. If each tactic in a conflicting pair serves a mandatory scenario, the kit adds an entry to `discarded_alternatives`. It records `unresolvable_mandatory_conflict` and warns that the combination needs review.
+
+The `alternatives` in `.kataliarc/tactics.json` record the policy assignments, member tactics and covered obstacles and countermeasures. If a policy loses all its tactics, the kit continues with the other policies. It lists any uncovered scenarios in `uncovered_scenario_ids`. An uncovered mandatory scenario is an error.
+
+| Trade-off origin | What the alternative records |
+| --- | --- |
+| `tactic_discard` | The T2 removal in `removed_tactic_id`. The protected scenario appears in `positive_effects`. The uncovered scenario appears in `negative_effects`. |
+| `priority_conflict` | The outcome of an unmitigated clash between two tactics at T3. |
+| `tradeoff_point` | The ID of a trade-off point for a member tactic. |
+
+Walton applies S5 to all three origins. The kit removes duplicate sets of member tactics and keeps the record of removals.
+
+`kataliarc validate` accounts for each candidate in `discarded_tactics`, a generated alternative, a discarded combination or a trade-off. A tactic discarded in T2 cannot belong to an alternative.
 
 Set `rag.alternatives_warning` in `.kataliarc/config.json` to control when the kit asks the architect to review a large result. The default is 50. The output still includes all generated alternatives. Toulmin answers questions 12–16 in `alternatives.md` in the generated order. Walton evaluates every alternative against every non-blocked scenario, using the generated trade-offs.
 
@@ -391,11 +417,11 @@ If no result survives for a policy, the kit records `no ADR above threshold`. If
 | `adr_cutoffs` | The full sorted scores and counts |
 | `rag.results` | Deduplicated text and attributes of retained fragments |
 
-After the tactic review, Toulmin reads each retained fragment for its decision, conditions, and observed outcome. It applies Q2–Q4 to the decision in the current scenario and records any failure. It generalizes each decision that passes. If an equivalent catalog tactic exists, Toulmin links the fragment as supporting or warning evidence. Otherwise, it proposes a derived tactic for user validation. Fragments from one ADR count as one source.
+After the tactic review, Toulmin reads each retained fragment for its decision, conditions, and observed outcome. It applies Q2–Q3 to the decision in the current scenario and records any failure. It generalizes each decision that passes. If an equivalent catalog tactic exists, Toulmin links the fragment as supporting or warning evidence. Otherwise, it proposes a derived tactic for user validation. Fragments from one ADR count as one source.
 
 The `adr_assessments` in `tactics.json` record those choices. Backing or rebuttal cites the fragment's `evidence_id`. The similarity score explains why the fragment was retrieved. Applicability depends on the current scenario and the causal argument.
 
-If a catalog tactic identified through ADR generalization passes Q1–Q5, `candidate_origin.adr_evidence_ids` links the kept evidence to each relevant policy. Every generalized tactic stays in `tactics.json` so those links resolve. Assemble alternatives from the tactics that pass review. The CLI checks the links to current fragments and existing tactics.
+If a catalog tactic identified through ADR generalization passes Q1–Q4, `candidate_origin.adr_evidence_ids` links the kept evidence to each relevant policy. Every generalized tactic stays in `tactics.json` so those links resolve. Assemble alternatives from the tactics that survive T2. The CLI checks the links to current fragments and existing tactics.
 
 Use `--no-rag` on `design` to skip embedding-based matching, redundancy checks, and policy ADR retrieval for that run. Run `toulmin match --no-rag` directly to validate the saved hypotheses and record a skipped report. To check the connection with one query, run `kataliarc rag-test --query "your architecture question"`. It prints ADR identifiers or filenames and scores. The diagnostic accepts 1–5 for `--max-results`.
 

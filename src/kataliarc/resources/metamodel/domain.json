@@ -10,6 +10,7 @@
     "Record provenance and distinguish documented evidence, inference or hypothesis, and unknown information.",
     "Distinguish qualitative criterion judgments from verified compliance with a scenario response measure.",
     "Do not infer client priorities. A stakeholder representative must confirm priority values.",
+    "T2 records discarded_tactics and policies_without_tactics in tradeoff-analysis.json. T3 copies discarded_tactics into tactics.json.",
     "The discarded_alternatives array in tactics.json records DiscardedAlternative entries from T3."
   ],
   "enums": {
@@ -275,7 +276,7 @@
       }
     },
     "ArchitecturalTactic": {
-      "description": "A design decision that affects a quality attribute. Policy search uses the mechanism field.",
+      "description": "A design decision that influences a quality attribute. At T1 Toulmin adapts its mechanism to this system. At T2 Toulmin records the scenarios it harms on its own.",
       "attributes": {
         "id": "string",
         "name": "string",
@@ -287,7 +288,7 @@
       }
     },
     "SensitivityPoint": {
-      "description": "The sole retained tactic that covers a given obstacle for a scenario.",
+      "description": "The only tactic left after T2 that covers a given obstacle for a scenario.",
       "attributes": {
         "id": "SP-NN",
         "tactic_id": "string",
@@ -296,7 +297,7 @@
       }
     },
     "TradeOffPoint": {
-      "description": "A retained tactic that supports one scenario and harms another.",
+      "description": "A tactic that survives T2 and helps one scenario while harming another.",
       "attributes": {
         "id": "TP-NN",
         "tactic_id": "string",
@@ -328,7 +329,7 @@
       }
     },
     "TacticInteraction": {
-      "description": "A positive, negative, or conditional interaction among tactics and affected scenarios.",
+      "description": "An effect of combining tactics. The kit resolves unmitigated pairwise clashes at T3.",
       "attributes": {
         "id": "string",
         "tactic_ids": "string[]",
@@ -342,7 +343,7 @@
       }
     },
     "ArchitecturalAlternative": {
-      "description": "A candidate architecture with one tactic per policy it uses.",
+      "description": "A T3 combination with one surviving tactic per policy it uses.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -382,7 +383,7 @@
       }
     },
     "TradeOff": {
-      "description": "A consequence where improving one concern may worsen another.",
+      "description": "A consequence of a retained tactic, a T2 discard or a T3 priority conflict.",
       "attributes": {
         "id": "string",
         "description": "string",
@@ -391,7 +392,7 @@
         "property": "string",
         "positive_effects": "object[] or scenario ID strings for generated trade-offs",
         "negative_effects": "object[] or scenario ID strings for generated trade-offs",
-        "origin": "priority_conflict or tradeoff_point",
+        "origin": "priority_conflict, tradeoff_point or tactic_discard",
         "interaction_id": "string",
         "favored_tactic_id": "string",
         "removed_tactic_id": "string",
@@ -765,7 +766,7 @@
       "from": "ArchitecturalAlternative",
       "to": "TradeOff",
       "name": "has_tradeoff",
-      "meaning": "An alternative records priority conflicts and trade-off points in its member tactics."
+      "meaning": "An alternative records priority conflicts, trade-off points and the effects of tactic discards."
     },
     {
       "from": "ArchitecturalDecision",

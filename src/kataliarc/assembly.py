@@ -66,6 +66,26 @@ def _resolve_combination(assignments, conflicts, ranks):
             pending.append((remaining, losses + ((interaction_id, favored, removed),)))
 
 
+def _discard_tradeoffs(
+    discards: list[dict], discard_losses: dict[str, set[str]], covered: set[str], obstacle_scenarios: dict[str, str],
+):
+    """Trace only the T2 losses that leave an obstacle uncovered in this alternative."""
+    for item in discards:
+        lost = discard_losses[item["tactic_id"]]
+        uncovered = {obstacle_scenarios[obs] for obs in lost - covered}
+        if not uncovered:
+            continue
+        protected = item["harmed_scenario_ids"]
+        yield {
+            "description": f"Discarded {item['tactic_id']} in T2. " + " ".join(item["reasons"]),
+            "positive_effects": protected,
+            "negative_effects": sorted(uncovered),
+            "affected_scenario_ids": sorted(uncovered.union(protected)),
+            "origin": "tactic_discard",
+            "removed_tactic_id": item["tactic_id"],
+        }
+
+
 def assemble_alternatives(
     tactics: dict, hypotheses: dict, scenarios: list[dict], analysis: dict,
 ) -> tuple[list[dict], list[dict]]:
@@ -74,9 +94,16 @@ def assemble_alternatives(
     tactic_scenarios = defaultdict(set)
     obstacle_scenarios = {item["id"]: item["scenario_id"] for item in hypotheses["obstacles"]}
     paths = policy_paths(hypotheses)
+    excluded = {item["tactic_id"] for item in analysis["discarded_tactics"]}
+    empty_policies = set(analysis["policies_without_tactics"])
+    discard_losses = defaultdict(set)
     for tactic in tactics["tactics"]:
+        tactic_id = tactic["id"]
         for policy_id in tactic.get("satisfies_policy_ids", []):
-            tactic_id = tactic["id"]
+            if tactic_id in excluded:
+                if policy_id in empty_policies:
+                    discard_losses[tactic_id].add(paths[policy_id]["obstacle_id"])
+                continue
             candidates[policy_id].add(tactic_id)
             tactic_scenarios[tactic_id].add(paths[policy_id]["scenario_id"])
     if not candidates:
@@ -84,7 +111,7 @@ def assemble_alternatives(
     scenario_ranks = {scenario["id"]: _scenario_rank(scenario) for scenario in scenarios}
     ranks = {tactic: max(scenario_ranks[sid] for sid in ids) for tactic, ids in tactic_scenarios.items()}
     conflicts = _unmitigated_conflicts(tactics.get("tactic_interactions", []), set(ranks))
-    retained_obstacles = {paths[policy_id]["obstacle_id"] for policy_id in candidates}
+    retained_obstacles = {paths[policy_id]["obstacle_id"] for policy_id in candidates.keys() | empty_policies}
     policies = sorted(candidates)
 
     alternatives = {}
@@ -121,6 +148,7 @@ def assemble_alternatives(
             }
             for interaction_id, favored, removed in losses
         ]
+        tradeoffs.extend(_discard_tradeoffs(analysis["discarded_tactics"], discard_losses, covered, obstacle_scenarios))
         for tactic_id in members:
             if tactic_id not in points:
                 continue

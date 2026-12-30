@@ -103,6 +103,30 @@ def test_walton_decide_persists_scheme_answers_and_open_cqs(tmp_path, monkeypatc
     assert sections["alternatives_considered"]["discarded"] == []
 
 
+def test_adr_records_t2_discards_and_reasons_separately_from_assembly(tmp_path, monkeypatch):
+    root = initialize(tmp_path, monkeypatch)
+    prepare_analysis(root)
+    path = root / "tactics.json"
+    tactics = cli.load_json(path)
+    discard = {
+        "tactic_id": "T-02", "favored_scenario_ids": ["QA-02"], "harmed_scenario_ids": ["QA-01"],
+        "reasons": ["Slower checks delay failover."], "rule": "harms_more_relevant_scenario",
+    }
+    tactics["tactics"].append({"id": "T-02", "name": "Long polling interval"})
+    tactics["discarded_tactics"] = [discard]
+    path.write_text(json.dumps(tactics), encoding="utf-8")
+    [record] = create_proposals(root)
+    version = load_adr(root, record["adr_id"])["current_version"]
+    considered = version["sections"]["alternatives_considered"]
+    assert considered["discarded_tactics"] == [discard]
+    assert considered["discarded_during_assembly"] == []
+    assert [tactic["id"] for tactic in version["sections"]["selected_tactics"]] == ["T-01"]
+    markdown = (root / "decisions" / "ADR-001.md").read_text(encoding="utf-8")
+    assert '"discarded_tactics"' in markdown
+    assert discard["rule"] in markdown
+    assert discard["reasons"][0] in markdown
+
+
 def test_proposed_adr_cites_reviewed_policy_evidence(tmp_path, monkeypatch):
     root = initialize(tmp_path, monkeypatch)
     prepare_analysis(root)

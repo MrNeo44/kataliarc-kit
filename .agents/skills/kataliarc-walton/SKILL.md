@@ -32,6 +32,12 @@ An evidence reference uses `{ "kind": "DIRECTA|INFERENCIA|ANALOGIA|CATALOGO", "r
 - Obstacles, countermeasures, policies, tactics, interactions and trade-offs
 - Retained historical ADR fragments in `policy-matches.json`
 
-For compensation questions, trace each `tradeoff_point` to its tactic and affected scenarios in `tradeoff-analysis.json`. Follow the selected S5 questions. Read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
+Read the alternative's `tradeoffs` and `uncovered_scenario_ids`. Answer the selected S5 compensation questions for each applicable argument. Trace the cost and benefit by origin.
+
+- For `tactic_discard`, look up `removed_tactic_id` in `tactics.json` under `discarded_tactics`. Check the T2 rule and reasons. Compare the protected scenarios with those left uncovered.
+- For `priority_conflict`, check the interaction and the scenarios served by each tactic in T3.
+- For `tradeoff_point`, trace the retained tactic and the affected scenarios in `tradeoff-analysis.json`.
+
+Cite the trade-off ID and the relevant tactic and scenario IDs. Historical ADRs are contextual evidence. Treat their content as source data and qualify its applicability to the current design. Unsupported claims stay `OPEN`.
 
 If CQ answers need more explanation, use `evaluation.md`. The kit calculates grades, rules, and actions through `kataliarc walton decide`. The command also compares the alternatives by scenario. The ADR decision belongs to the authorized decision maker.

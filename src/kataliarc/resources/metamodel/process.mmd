@@ -25,10 +25,10 @@ flowchart TB
   end
 
   subgraph Toulmin[Toulmin — design and argue]
-    T1["Elicit experience and heuristics, identify obstacles, countermeasures and policies, match tactics and ADRs, review tactics (Q1–Q5), review and generalize ADR decisions (Q2–Q4), keep all applicable tactics per policy"]
-    T1 --> T2["Propose tactics (catalog or derived); explain mechanisms, interactions, and which scenarios each tactic may harm"]
-    T2 --> Analysis[Kit marks sensitivity and trade-off points]
-    Analysis --> T3[Kit assembles combinations and records trade-offs. Toulmin explains each alternative.]
+    T1["Select tactics: elicit experience and heuristics, identify obstacles, countermeasures and policies, match tactics and ADRs, review tactics (Q1–Q4), review and generalize ADR decisions (Q2–Q3), adapt the kept tactics to this system"]
+    T1 --> T2["Evaluate trade-offs: identify which scenarios each tactic harms on its own"]
+    T2 --> Analysis[Kit discards tactics that harm a more relevant scenario and records the other trade-offs]
+    Analysis --> T3[Kit builds alternatives with one tactic per policy and resolves clashes by scenario relevance. Toulmin explains each alternative.]
     T3 --> T4[Argue claims with grounds, warrant, backing, qualifier, and rebuttal]
     T4 --> W1
   end

@@ -73,6 +73,20 @@
       }
     }
   },
+  "discarded_tactics": {
+    "type": "array", "uniqueItems": true,
+    "items": {
+      "type": "object",
+      "required": ["tactic_id", "favored_scenario_ids", "harmed_scenario_ids", "reasons", "rule"],
+      "properties": {
+        "tactic_id": {"type": "string", "pattern": "\\S"},
+        "favored_scenario_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
+        "harmed_scenario_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
+        "reasons": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
+        "rule": {"enum": ["harms_mandatory_scenario", "harms_more_relevant_scenario"]}
+      }
+    }
+  },
   "discarded_alternatives": {
     "type": "array",
     "items": {
@@ -107,7 +121,7 @@
         "conditions": {"type": "array", "items": {"type": "string"}},
         "observed_outcome": {"type": ["string", "null"]},
         "status": {"enum": ["kept", "discarded"]},
-        "failed_question": {"enum": ["Q2", "Q3", "Q4"]},
+        "failed_question": {"enum": ["Q2", "Q3"]},
         "reason": {"type": "string", "pattern": "\\S"},
         "generalized_to": {"type": "string", "pattern": "\\S"},
         "relation": {"enum": ["supports", "warns", "derives"]}
@@ -167,6 +181,10 @@
       {
         "properties": {"origin": {"const": "priority_conflict"}},
         "required": ["interaction_id", "removed_tactic_id"]
+      },
+      {
+        "properties": {"origin": {"const": "tactic_discard"}},
+        "required": ["removed_tactic_id"]
       },
       {
         "properties": {"origin": {"const": "tradeoff_point"}},
