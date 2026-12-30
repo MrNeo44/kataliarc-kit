@@ -138,7 +138,9 @@ Check the kit's source catalog for an equivalent entry after the user explicitly
 
 ## T2. Evaluate trade-offs
 
-Review each adapted `mechanism` on its own. In `tactics.json`, list every scenario that tactic harms in its `harms` array. Record the `scenario_id` and `reason` for each harm. Keep the tactic in the input. The kit decides which tactics to discard.
+Every tactic assigned to a policy needs `harms`. Use `[]` only after checking that it harms no scenario. The kit stops if the field is missing.
+
+Check each adapted `mechanism` on its own. List every harm in `tactics.json` with its `scenario_id` and `reason`. Keep the tactic in the input. The kit decides which tactics to discard.
 
 Run `kataliarc toulmin analyze`. The kit takes the highest rank among the scenarios the tactic covers through its policies. It compares that rank with the highest rank among the other scenarios the tactic harms. Mandatory ranks above A, M, B and pending. Difficulty plays no role.
 

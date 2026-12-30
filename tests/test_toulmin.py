@@ -333,9 +333,11 @@ def test_hypothetical_enrollment_matches_and_assembles_through_countermeasures(t
     write_json(artifacts / "tactics.json", {
         **cli.FILES["tactics.json"],
         "tactics": [
-            {"id": match["tactic_id"], "satisfies_policy_ids": [match["policy_id"]], "candidate_origin": {
-                "match_type": "policy", "policy_match_ids": [match["id"]],
-            }} for match in retained
+            {
+                "id": match["tactic_id"], "satisfies_policy_ids": [match["policy_id"]], "harms": [],
+                "candidate_origin": {"match_type": "policy", "policy_match_ids": [match["id"]]},
+            }
+            for match in retained
         ],
     })
 

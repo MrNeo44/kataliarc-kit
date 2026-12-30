@@ -350,7 +350,11 @@ In an older `tactics.json`, check `adr_assessments` for `"failed_question": "Q4"
 
 ### T2. Evaluate trade-offs
 
-Toulmin records every harm each adapted tactic causes on its own. Each `harms` entry in `tactics.json` needs a `scenario_id` and a `reason`. The kit makes the discard decision.
+Every tactic assigned to a policy needs `harms`. Use `[]` only after checking that it harms no scenario. The kit stops if the field is missing.
+
+For existing projects, review each assigned tactic in `tactics.json`. Add `harms` and rerun `kataliarc toulmin analyze`.
+
+Check each adapted `mechanism` on its own. List every harm in `tactics.json` with its `scenario_id` and `reason`. Keep the tactic in the input. The kit decides which tactics to discard.
 
 Run `kataliarc toulmin analyze`. The kit uses the highest rank among scenarios the tactic covers through its policies. It compares that rank with the highest rank among other scenarios it harms. Mandatory ranks above A, M, B and pending. Difficulty has no effect.
 
