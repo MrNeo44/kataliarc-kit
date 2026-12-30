@@ -85,7 +85,9 @@ Pohl does not propose tactics or alternatives.
 
    Review tactics with Q1–Q4. Check the policy, scenario fit, constraints, and conditions and limitations in order. Apply only Q2–Q3 to ADR fragments. Record the first failure and reason. Generalize applicable decisions into evidence or derived tactics. Review derived tactics with Q1–Q4. Keep every tactic that passes for a policy. In `mechanism`, explain how each kept tactic would work in this system. Defer harm to other scenarios to T2.
 
-2. Evaluate trade-offs (T2). For each adapted tactic, record every scenario it harms on its own in `harms`. Give the `scenario_id` and `reason`. Leave the discard decision to the kit.
+2. Evaluate trade-offs (T2). Every tactic assigned to a policy needs `harms`. Use `[]` only after checking that it harms no scenario. The kit stops if the field is missing.
+
+   Review each adapted tactic on its own. Give each harm a `scenario_id` and `reason`. The kit decides which tactics to discard.
 
    Run `kataliarc toulmin analyze`. The kit compares the highest relevance among scenarios covered through the tactic’s policies with the highest relevance among other scenarios the tactic harms. Mandatory ranks above A, M, B and pending. Difficulty has no effect. The kit always discards a tactic that harms a mandatory scenario. Otherwise it discards only when both ranks are known and the harmed rank is higher. It keeps the tactic when harm ranks lower, ranks tie or a rank is pending.
 

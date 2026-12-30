@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from kataliarc import cli
+from kataliarc.policies import policies_sha256
 
 
 def _write(path, content):
@@ -43,7 +44,7 @@ def project(tmp_path, monkeypatch):
             })
             for tactic in choices:
                 record = tactics.setdefault(tactic, {
-                    "id": tactic, "satisfies_policy_ids": [],
+                    "id": tactic, "satisfies_policy_ids": [], "harms": [],
                     "candidate_origin": {"match_type": "derived", "justification": "Hypothetical derived tactic support."},
                 })
                 record["satisfies_policy_ids"].append(policy)
@@ -64,6 +65,93 @@ def _assemble(root):
     result = cli.load_json(root / "tactics.json")
     assert cli._validate_toulmin_policies(result) == []
     return result
+
+
+def test_analyze_reports_all_unreviewed_candidates_in_id_order(project, capsys):
+    root = project([("T-B", "T-C", "T-A")])
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    for tactic in data["tactics"]:
+        if tactic["id"] != "T-C":
+            del tactic["harms"]
+    _write(path, data)
+    before = path.read_bytes()
+
+    assert cli.toulmin_analyze() == 2
+    assert capsys.readouterr().err.endswith(
+        "tactics.json: record harms for T-A, T-B. "
+        "Use an empty list only after checking that the tactic harms no scenario.\n"
+    )
+    assert not (root / "tradeoff-analysis.json").exists()
+    assert path.read_bytes() == before
+
+
+def test_analyze_preserves_previous_report_when_a_new_tactic_lacks_harms(project):
+    root = project([("T-A",)])
+    assert cli.toulmin_analyze() == 0
+    report = root / "tradeoff-analysis.json"
+    before = report.read_bytes()
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    added = {**data["tactics"][0], "id": "T-B"}
+    del added["harms"]
+    data["tactics"].append(added)
+    _write(path, data)
+
+    assert cli.toulmin_analyze() == 2
+    assert report.read_bytes() == before
+
+
+def test_analyze_accepts_explicit_empty_harms(project):
+    root = project([("T-A",), ("T-B",)])
+    assert cli.toulmin_analyze() == 0
+    report = cli.load_json(root / "tradeoff-analysis.json")
+    assert report["discarded_tactics"] == []
+    assert report["tradeoff_points"] == []
+
+
+def test_analyze_skips_an_evidence_only_tactic_without_harms(project):
+    root = project([("T-A",)])
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    data["tactics"].append({"id": "T-EVIDENCE"})
+    data["adr_assessments"] = [{
+        "policy_id": "POL-01", "evidence_id": "ADR-01", "decision": "Limit requests.",
+        "conditions": ["Peak traffic"], "observed_outcome": None, "status": "kept",
+        "reason": "The constraint applies here.", "generalized_to": "T-EVIDENCE", "relation": "derives",
+    }]
+    _write(path, data)
+    _write(root / "policy-matches.json", {
+        "policies_sha256": policies_sha256(cli.load_json(root / "policies.json")),
+        "adr_matches": [{"policy_id": "POL-01", "evidence_id": "ADR-01", "within_cutoff": True}],
+    })
+
+    assert cli.toulmin_analyze() == 0
+    [point] = cli.load_json(root / "tradeoff-analysis.json")["sensitivity_points"]
+    assert point["tactic_id"] == "T-A"
+
+
+def test_assemble_requires_harms_before_replacing_tactics(project, capsys):
+    root = project([("T-A",)])
+    assert cli.toulmin_analyze() == 0
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    del data["tactics"][0]["harms"]
+    _write(path, data)
+    before = path.read_bytes()
+
+    assert cli.toulmin_assemble() == 2
+    assert "record harms for T-A." in capsys.readouterr().err
+    assert path.read_bytes() == before
+
+
+def test_validate_allows_t1_to_save_tactics_before_harm_review(project):
+    root = project([("T-A",)])
+    path = root / "tactics.json"
+    data = cli.load_json(path)
+    del data["tactics"][0]["harms"]
+    _write(path, data)
+    assert cli.validate() == 0
 
 
 def test_assemble_cli_builds_the_cartesian_product_in_reproducible_order(project, monkeypatch):

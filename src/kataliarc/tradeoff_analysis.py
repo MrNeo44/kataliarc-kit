@@ -20,6 +20,17 @@ def _discard_rule(favored_rank: int, harmed_rank: int) -> str | None:
 
 def analyze_tradeoffs(tactics: dict, hypotheses: dict, scenarios: list[dict]) -> dict:
     """Apply T2 to each adapted tactic and mark points on the surviving set."""
+    candidates = sorted(
+        (tactic for tactic in tactics["tactics"] if tactic.get("satisfies_policy_ids")),
+        key=lambda tactic: tactic["id"],
+    )
+    missing = [tactic["id"] for tactic in candidates if "harms" not in tactic]
+    if missing:
+        raise ValueError(
+            f"tactics.json: record harms for {', '.join(missing)}. "
+            "Use an empty list only after checking that the tactic harms no scenario."
+        )
+
     ranks = {scenario["id"]: _scenario_rank(scenario) for scenario in scenarios}
     obstacle_scenarios = {item["id"]: item["scenario_id"] for item in hypotheses["obstacles"]}
     paths = policy_paths(hypotheses)
@@ -28,14 +39,14 @@ def analyze_tradeoffs(tactics: dict, hypotheses: dict, scenarios: list[dict]) ->
     surviving_policies = set()
     discarded_tactics = []
     tradeoff_points = []
-    for tactic in sorted(tactics["tactics"], key=lambda item: item["id"]):
+    for tactic in candidates:
         tactic_id = tactic["id"]
-        policies = tactic.get("satisfies_policy_ids", [])
+        policies = tactic["satisfies_policy_ids"]
         assigned_policies.update(policies)
         obstacles = {paths[policy_id]["obstacle_id"] for policy_id in policies}
         favored = {obstacle_scenarios[obstacle_id] for obstacle_id in obstacles}
         harms = [
-            harm for harm in tactic.get("harms", [])
+            harm for harm in tactic["harms"]
             if any(scenario_id != harm["scenario_id"] for scenario_id in favored)
         ]
         if harms:
